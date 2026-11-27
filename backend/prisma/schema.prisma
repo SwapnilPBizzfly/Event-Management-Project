@@ -1,0 +1,66 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  PARTICIPANT
+}
+
+enum RegistrationStatus {
+  REGISTERED
+  CANCELLED
+}
+
+model User {
+  id            String         @id @default(uuid()) @db.Uuid
+  name          String
+  email         String         @unique
+  password      String
+  role          Role           @default(PARTICIPANT)
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  events        Event[]
+  registrations Registration[]
+
+  @@map("users")
+}
+
+model Event {
+  id            String         @id @default(uuid()) @db.Uuid
+  title         String
+  description   String
+  eventDate     DateTime       @map("event_date")
+  location      String
+  capacity      Int
+  organizerId   String         @db.Uuid @map("organizer_id")
+  organizer     User           @relation(fields: [organizerId], references: [id], onDelete: Restrict)
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  registrations Registration[]
+
+  @@index([eventDate])
+  @@index([organizerId])
+  @@map("events")
+}
+
+model Registration {
+  id            String             @id @default(uuid()) @db.Uuid
+  eventId       String             @db.Uuid @map("event_id")
+  participantId String             @db.Uuid @map("participant_id")
+  status        RegistrationStatus @default(REGISTERED)
+  registeredAt  DateTime           @default(now()) @map("registered_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+  event         Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  participant   User               @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, participantId])
+  @@index([participantId, status])
+  @@index([eventId, status])
+  @@map("registrations")
+}

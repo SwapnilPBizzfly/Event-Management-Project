@@ -1,0 +1,17 @@
+const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const authRoutes = require('./routes/authRoutes');
+const eventRoutes = require('./routes/eventRoutes');
+const registrationRoutes = require('./routes/registrationRoutes');
+const { errorHandler } = require('./middleware/errorMiddleware');
+const app = express();
+app.use(helmet()); app.use(cors({ origin: process.env.CLIENT_URL || 'http://localhost:5173' })); app.use(express.json({ limit: '1mb' }));
+app.get('/api/health', (_req, res) => res.json({ success: true, status: 'ok' }));
+app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 100 }), authRoutes);
+app.use('/api/events', eventRoutes); app.use('/api/registrations', registrationRoutes);
+app.use('/api/organizer', require('./routes/organizerRoutes'));
+app.use((_req, res) => res.status(404).json({ success: false, message: 'Route not found' }));
+app.use(errorHandler);
+module.exports = app;

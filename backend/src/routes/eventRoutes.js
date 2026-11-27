@@ -1,0 +1,3 @@
+const router = require('express').Router(); const c = require('../controllers/eventController'); const { authenticate } = require('../middleware/authMiddleware'); const { allowRoles } = require('../middleware/roleMiddleware'); const { uuidParam } = require('../middleware/validateUuid');
+router.get('/', c.list); router.get('/:id', uuidParam('id'), c.get); router.post('/', authenticate, allowRoles('ADMIN'), c.create); router.put('/:id', authenticate, allowRoles('ADMIN'), uuidParam('id'), c.update); router.delete('/:id', authenticate, allowRoles('ADMIN'), uuidParam('id'), c.remove); router.get('/:eventId/registrations', authenticate, allowRoles('ADMIN'), uuidParam('eventId'), c.attendees);
+module.exports = router;
