@@ -1,4 +1,4 @@
-﻿require('dotenv').config();
+require('dotenv').config();
 const request = require('supertest');
 const { PrismaClient } = require('@prisma/client');
 const app = require('../src/app');

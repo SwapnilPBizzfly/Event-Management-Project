@@ -51,13 +51,15 @@ npm.cmd run db:seed
 
 ## Run
 
+Run the development stack from the project root only. The root guard rejects invocations from `backend/` or `src/` so multiple sessions are not accidentally started from different working folders.
+
 ```powershell
-npm.cmd run dev
+npm run dev
 ```
 
-Frontend: http://127.0.0.1:5174 · API: http://localhost:5000 · Health: http://localhost:5000/api/health. Port 5173 was occupied on the setup machine, so Vite is configured on 5174.
+Frontend: http://127.0.0.1:5174 · API: http://localhost:8080 · Health: http://localhost:8080/api/health. Vite uses strict port 5174 and reports a clear error if another process owns it. Stop an existing project run with Ctrl+C in its terminal before starting another.
 
-Alternatively run `npm.cmd run dev:server` and `npm.cmd run dev:client` in separate terminals. Production frontend assets can be built with `npm.cmd run build`; set up a static host to serve `dist/` and configure `CLIENT_URL` / `VITE_API_URL` for deployment.
+`dev:server` and `dev:client` remain available for individual debugging, but do not run them alongside `npm run dev`. Production frontend assets can be built with `npm run build`; set up a static host to serve `dist/` and configure `CLIENT_URL` / `VITE_API_URL` for deployment.
 
 ## Roles and accounts
 

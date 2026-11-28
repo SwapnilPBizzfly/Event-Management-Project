@@ -15,7 +15,11 @@ async function list(req, res, next) {
       const date = new Date(value);
       if (Number.isNaN(date.getTime())) return res.status(400).json({ success: false, message: `Invalid ${field}` });
       if (field === 'endDate' && /^\d{4}-\d{2}-\d{2}$/.test(value)) date.setUTCDate(date.getUTCDate() + 1);
-      filters.push(Prisma.sql`event_date ${operator} ${date}`);
+      // Prisma's event_date column is TIMESTAMP WITHOUT TIME ZONE and stores UTC.
+      // Bind a timezone-free UTC value so PostgreSQL does not shift the boundary
+      // through the connection's local timezone during comparison.
+      const utcTimestamp = date.toISOString().slice(0, 19).replace('T', ' ');
+      filters.push(Prisma.sql`event_date ${operator} ${utcTimestamp}::timestamp`);
     }
     if (startDate && endDate && new Date(startDate) > new Date(endDate)) return res.status(400).json({ success: false, message: 'endDate must be on or after startDate' });
     if (availableOnly === 'true') filters.push(Prisma.sql`capacity > (SELECT COUNT(*) FROM registrations r WHERE r.event_id = events.id AND r.status = 'REGISTERED')`);

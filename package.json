@@ -4,9 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "dev": "concurrently \"npm:dev:server\" \"npm:dev:client\"",
-    "dev:server": "nodemon backend/src/server.js",
-    "dev:client": "vite --host 127.0.0.1 --port 5174 --strictPort",
+    "dev": "node scripts/assert-project-root.js && concurrently --names server,client \"nodemon --config nodemon.json backend/src/server.js\" \"vite --host 127.0.0.1 --port 5174 --strictPort\"",
+    "dev:server": "node scripts/assert-project-root.js && nodemon --config nodemon.json backend/src/server.js",
+    "dev:client": "node scripts/assert-project-root.js && vite --host 127.0.0.1 --port 5174 --strictPort",
     "build": "vite build",
     "start": "node backend/src/server.js",
     "test": "vitest run",
