@@ -39,8 +39,8 @@ async function update(req, res, next) {
 
 async function remove(req, res, next) {
   try {
-    await eventService.remove(req.params.id, req.user);
-    res.json({ success: true, message: 'Event cancelled' });
+    const result = await eventService.remove(req.params.id, req.user);
+    res.json({ success: true, data: result || null, message: result?.deleted ? 'Event deleted' : 'Event cancelled' });
   } catch (error) {
     next(error);
   }

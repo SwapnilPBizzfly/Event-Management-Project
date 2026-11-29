@@ -6,6 +6,7 @@ import { ErrorState } from '../common/ui';
 import NotificationDropdown from './NotificationDropdown';
 import { isNotificationRead, notificationDestination } from '../../utils/notificationTarget';
 import { notifyNotificationsChanged, subscribeToNotifications } from '../../utils/notificationEvents';
+import { isOrganizer } from '../../utils/roles';
 
 export default function NotificationBell({ user, onOpen }) {
   const navigate = useNavigate();
@@ -17,7 +18,7 @@ export default function NotificationBell({ user, onOpen }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const userId = user?.id;
-  const organizer = user?.role === 'ADMIN';
+  const organizer = isOrganizer(user?.role);
   const notificationPath = organizer ? '/organizer/notifications' : '/participant/notifications';
   const close = useCallback(() => setOpen(false), []);
 

@@ -9,6 +9,7 @@ import NotificationFilters from './NotificationFilters';
 import NotificationCard from './NotificationCard';
 import { isNotificationRead, notificationDestination } from '../../utils/notificationTarget';
 import { notifyNotificationsChanged, subscribeToNotifications } from '../../utils/notificationEvents';
+import { isOrganizer } from '../../utils/roles';
 
 const defaults = { q: '', category: 'ALL', status: 'ALL', sort: 'newest', from: '', to: '', page: 1, limit: 10 };
 
@@ -26,7 +27,7 @@ export default function NotificationCenter() {
   const [error, setError] = useState('');
   const [selected, setSelected] = useState([]);
   const [confirmation, setConfirmation] = useState(null);
-  const organizer = user?.role === 'ADMIN';
+  const organizer = isOrganizer(user?.role);
   const dashboardPath = organizer ? '/organizer/dashboard' : '/participant/dashboard';
   const inboxPath = organizer ? '/organizer/notifications' : '/participant/notifications';
 

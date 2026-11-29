@@ -4,6 +4,7 @@ const eventRepository = require('../repositories/eventRepository');
 const feedbackRepository = require('../repositories/feedbackRepository');
 const activityLogRepository = require('../repositories/activityLogRepository');
 const { httpError } = require('../utils/httpError');
+const { activeSeats, availableSeats } = require('../utils/capacity');
 
 function derivedStatus(event, now = new Date()) {
   if (event.status === 'CANCELLED') return 'CANCELLED';
@@ -45,12 +46,12 @@ async function listEvents(query, organizer) {
   const filtered = events
     .map((event) => {
       const statusValue = derivedStatus(event, now);
-      const registrationCount = event.registrations.length;
+      const registrationCount = activeSeats(event.registrations);
       return {
         ...event,
         derivedStatus: statusValue,
         registrationCount,
-        availableSeats: Math.max(0, event.capacity - registrationCount),
+        availableSeats: availableSeats(event.capacity, event.registrations),
         registrations: undefined,
       };
     })
@@ -91,7 +92,7 @@ function buildAnalytics(events, now = new Date()) {
     .map((event) => ({
       id: event.id,
       title: event.title,
-      registered: event.registrations.length,
+      registered: activeSeats(event.registrations),
       capacity: event.capacity,
     }))
     .sort((a, b) => b.registered - a.registered || a.title.localeCompare(b.title))
@@ -107,9 +108,9 @@ async function dashboard(organizer) {
   const upcoming = activeEvents.filter((event) => event.eventDate > now);
   const running = activeEvents.filter((event) => event.eventDate <= now && event.endAt && event.endAt > now);
   const ended = activeEvents.filter((event) => (event.endAt || event.eventDate) <= now);
-  const totalRegistrations = events.reduce((sum, event) => sum + event.registrations.length, 0);
+  const totalRegistrations = events.reduce((sum, event) => sum + activeSeats(event.registrations), 0);
   const totalAvailableSeats = upcoming.reduce(
-    (sum, event) => sum + Math.max(0, event.capacity - event.registrations.length),
+    (sum, event) => sum + availableSeats(event.capacity, event.registrations),
     0,
   );
   const [feedbackCount, activities, activityCount] = await Promise.all([
@@ -129,8 +130,8 @@ async function dashboard(organizer) {
     analytics: buildAnalytics(events, now),
     events: events.map((event) => ({
       ...event,
-      registrationCount: event.registrations.length,
-      availableCapacity: Math.max(0, event.capacity - event.registrations.length),
+      registrationCount: activeSeats(event.registrations),
+      availableCapacity: availableSeats(event.capacity, event.registrations),
       registrations: undefined,
     })),
     recentRegistrations,

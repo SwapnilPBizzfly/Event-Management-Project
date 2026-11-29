@@ -82,7 +82,7 @@ async function makeManualOrder(event, ticketCategoryId, options = {}) {
 }
 
 beforeAll(async () => {
-  ({ user: organizer, token: organizerToken } = await createUser('ADMIN', 'Payment Organizer'));
+  ({ user: organizer, token: organizerToken } = await createUser('ORGANIZER', 'Payment Organizer'));
   ({ user: participant, token } = await createUser('PARTICIPANT', 'Payment Participant'));
 });
 

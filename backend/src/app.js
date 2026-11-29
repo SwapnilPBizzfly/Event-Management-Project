@@ -13,7 +13,6 @@ const platformRoutes = require('./routes/platformRoutes');
 const ticketRoutes = require('./routes/ticketRoutes');
 const paymentRoutes = require('./routes/paymentRoutes');
 const webhookRoutes = require('./routes/webhookRoutes');
-const adminRoutes = require('./routes/adminRoutes');
 const { errorHandler } = require('./middleware/errorMiddleware');
 
 const app = express();
@@ -67,7 +66,6 @@ app.use('/api/registrations', registrationRoutes);
 app.use('/api/tickets', ticketRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/organizer', organizerRoutes);
-app.use('/api/admin', adminRoutes);
 app.use('/api', platformRoutes);
 
 app.use((_req, res) => res.status(404).json({ success: false, message: 'Route not found' }));

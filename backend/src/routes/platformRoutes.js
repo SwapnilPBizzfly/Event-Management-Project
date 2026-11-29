@@ -8,6 +8,7 @@ const { uuidParam } = require('../validators/validateUuid');
 const notificationController = require('../controllers/notificationController');
 const controller = require('../controllers/platformController');
 const profilePhotoController = require('../controllers/profilePhotoController');
+const organizationController = require('../controllers/organizationController');
 
 // Integration tests exercise many writes in a single minute from one IP.
 // Keep the production guard strict without making the suite order-dependent.
@@ -22,7 +23,7 @@ router.use(authenticate);
 
 router.get('/search', controller.search);
 router.get('/participant/dashboard', allowRoles('PARTICIPANT'), controller.participantDashboard);
-router.get('/organizer/history', allowRoles('ADMIN'), controller.organizerHistory);
+router.get('/organizer/history', allowRoles('ORGANIZER'), controller.organizerHistory);
 
 router.get('/notifications/unread-count', notificationController.unread);
 router.patch('/notifications/read-all', sensitiveWriteLimit, notificationController.markAllRead);
@@ -41,15 +42,24 @@ router.post('/feedback', sensitiveWriteLimit, allowRoles('PARTICIPANT'), control
 
 router.get('/profile', controller.getProfile);
 router.put('/profile', sensitiveWriteLimit, controller.updateProfile);
+router.get('/profile/overview', controller.getProfileOverview);
+router.get('/profile/export', controller.exportAccountData);
 router.put('/profile/password', sensitiveWriteLimit, controller.changePassword);
 router.get('/profile/photo', profilePhotoController.get);
 router.post('/profile/photo', sensitiveWriteLimit, profilePhotoController.upload);
 router.delete('/profile/photo', sensitiveWriteLimit, profilePhotoController.remove);
 
+// Organization data and logo are organizer-only.
+router.get('/organization', allowRoles('ORGANIZER'), organizationController.get);
+router.put('/organization', sensitiveWriteLimit, allowRoles('ORGANIZER'), organizationController.update);
+router.get('/organization/logo', allowRoles('ORGANIZER'), organizationController.getLogo);
+router.post('/organization/logo', sensitiveWriteLimit, allowRoles('ORGANIZER'), organizationController.uploadLogo);
+router.delete('/organization/logo', sensitiveWriteLimit, allowRoles('ORGANIZER'), organizationController.removeLogo);
+
 router.get('/settings/preferences', controller.getPreferences);
 router.put('/settings/preferences', sensitiveWriteLimit, controller.updatePreferences);
 
-router.get('/organizer/feedback', allowRoles('ADMIN'), controller.getFeedback);
-router.patch('/organizer/events/:id/attendance/:registrationId', allowRoles('ADMIN'), uuidParam('id'), uuidParam('registrationId'), controller.updateAttendance);
+router.get('/organizer/feedback', allowRoles('ORGANIZER'), controller.getFeedback);
+router.patch('/organizer/events/:id/attendance/:registrationId', allowRoles('ORGANIZER'), uuidParam('id'), uuidParam('registrationId'), controller.updateAttendance);
 
 module.exports = router;

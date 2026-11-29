@@ -5,11 +5,12 @@ import { api } from '../services/api';
 const ThemeContext = createContext(null);
 const STORAGE_KEY = 'gather-theme';
 const SYNC_PREFIX = 'gather-theme-synced:';
+const VALID_THEMES = ['light', 'dark', 'system'];
 
 function storedTheme() {
   try {
     const value = localStorage.getItem(STORAGE_KEY);
-    return value === 'dark' ? 'dark' : 'light';
+    return VALID_THEMES.includes(value) ? value : 'light';
   } catch {
     return 'light';
   }
@@ -31,17 +32,32 @@ function markSynced(userId) {
   try { localStorage.setItem(`${SYNC_PREFIX}${userId}`, '1'); } catch { /* Storage can be blocked. */ }
 }
 
+function prefersDark() {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-color-scheme: dark)').matches
+    : false;
+}
+
+// The stored preference may be `system`; the DOM always receives a concrete
+// light/dark value so existing components keep working unchanged.
+function resolveTheme(choice) {
+  if (choice === 'system') return prefersDark() ? 'dark' : 'light';
+  return choice === 'dark' ? 'dark' : 'light';
+}
+
 export function ThemeProvider({ children }) {
   const { user } = useAuth();
-  const [theme, setThemeState] = useState(storedTheme);
+  const [choice, setChoice] = useState(storedTheme);
+  const [theme, setThemeState] = useState(() => resolveTheme(storedTheme()));
+  const [compact, setCompact] = useState(false);
   const [saving, setSaving] = useState(false);
-  const themeRef = useRef(theme);
+  const choiceRef = useRef(choice);
   const savingRef = useRef(false);
   const initialized = useRef(false);
   const transitionTimer = useRef(null);
   const requestVersion = useRef(0);
 
-  useEffect(() => { themeRef.current = theme; }, [theme]);
+  useEffect(() => { choiceRef.current = choice; }, [choice]);
 
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -58,22 +74,37 @@ export function ThemeProvider({ children }) {
     }
     initialized.current = true;
 
-    try { localStorage.setItem(STORAGE_KEY, theme); } catch { /* Browsers can block storage. */ }
-  }, [theme]);
+    try { localStorage.setItem(STORAGE_KEY, choice); } catch { /* Browsers can block storage. */ }
+  }, [theme, choice]);
+
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle('compact-layout', compact);
+  }, [compact]);
+
+  // Follow the operating system while the user's choice is `system`.
+  useEffect(() => {
+    if (choice !== 'system' || typeof window.matchMedia !== 'function') return undefined;
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => setThemeState(resolveTheme('system'));
+    query.addEventListener?.('change', onChange);
+    return () => query.removeEventListener?.('change', onChange);
+  }, [choice]);
 
   useEffect(() => () => {
     if (transitionTimer.current) clearTimeout(transitionTimer.current);
     document.documentElement.classList.remove('theme-switching');
+    document.documentElement.classList.remove('compact-layout');
   }, []);
 
   // Keep other tabs in sync without re-reading the server preference.
   useEffect(() => {
     const onStorage = (event) => {
       if (event.key !== STORAGE_KEY || !event.newValue) return;
-      const value = event.newValue === 'dark' ? 'dark' : 'light';
+      const value = VALID_THEMES.includes(event.newValue) ? event.newValue : 'light';
       requestVersion.current += 1;
-      themeRef.current = value;
-      setThemeState(value);
+      choiceRef.current = value;
+      setChoice(value);
+      setThemeState(resolveTheme(value));
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -89,8 +120,13 @@ export function ThemeProvider({ children }) {
 
     api.get('/settings/preferences')
       .then(async (response) => {
-        let value = response.data?.data?.theme;
-        if (value !== 'light' && value !== 'dark') return;
+        const preferences = response.data?.data || {};
+        let value = preferences.theme;
+        if (!VALID_THEMES.includes(value)) return;
+
+        if (typeof preferences.compactLayout === 'boolean') {
+          setCompact(preferences.compactLayout);
+        }
 
         if (!syncMarker(userId) && value === 'light' && safeStoredTheme() === 'dark') {
           try {
@@ -101,8 +137,9 @@ export function ThemeProvider({ children }) {
         markSynced(userId);
 
         if (active && version === requestVersion.current) {
-          themeRef.current = value;
-          setThemeState(value);
+          choiceRef.current = value;
+          setChoice(value);
+          setThemeState(resolveTheme(value));
         }
       })
       .catch(() => { /* Keep the locally saved theme when preferences cannot load. */ });
@@ -111,20 +148,24 @@ export function ThemeProvider({ children }) {
   }, [user?.id]);
 
   const syncTheme = useCallback((value) => {
-    if (value !== 'light' && value !== 'dark') return;
+    if (!VALID_THEMES.includes(value)) return;
     requestVersion.current += 1;
-    themeRef.current = value;
-    setThemeState(value);
+    choiceRef.current = value;
+    setChoice(value);
+    setThemeState(resolveTheme(value));
   }, []);
 
+  const syncCompact = useCallback((value) => setCompact(Boolean(value)), []);
+
   const toggleTheme = useCallback(async () => {
-    if (savingRef.current) return themeRef.current;
+    if (savingRef.current) return theme;
     savingRef.current = true;
     setSaving(true);
-    const previous = themeRef.current;
-    const next = previous === 'dark' ? 'light' : 'dark';
+    const previous = choiceRef.current;
+    const next = theme === 'dark' ? 'light' : 'dark';
     requestVersion.current += 1;
-    themeRef.current = next;
+    choiceRef.current = next;
+    setChoice(next);
     setThemeState(next);
     if (user?.id) markSynced(user.id);
     try {
@@ -133,16 +174,17 @@ export function ThemeProvider({ children }) {
       }
       return next;
     } catch (error) {
-      themeRef.current = previous;
-      setThemeState(previous);
+      choiceRef.current = previous;
+      setChoice(previous);
+      setThemeState(resolveTheme(previous));
       throw error;
     } finally {
       savingRef.current = false;
       setSaving(false);
     }
-  }, [user]);
+  }, [theme, user]);
 
-  return <ThemeContext.Provider value={{ theme, toggleTheme, syncTheme, saving }}>{children}</ThemeContext.Provider>;
+  return <ThemeContext.Provider value={{ theme, choice, compact, toggleTheme, syncTheme, syncCompact, saving }}>{children}</ThemeContext.Provider>;
 }
 
 export function useTheme() {

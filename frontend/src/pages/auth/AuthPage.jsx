@@ -6,6 +6,7 @@ import { useToast } from '../../context/ToastContext';
 import { FormField } from '../../components/common/ui';
 import { PasswordInput } from '../../components/common/FormControls';
 import { hasError, normalizeEmail, serverErrors, validateLogin, validateRegister } from '../../utils/validation';
+import { isOrganizer as isOrganizerRole } from '../../utils/roles';
 
 const messageOf = (error) => error?.message || 'Please check your details and try again.';
 
@@ -38,10 +39,10 @@ export default function AuthPage({ mode }) {
       if (isLogin) {
         const user = await login({ email: form.email, password: form.password });
         notify('Welcome back, ' + user.name.split(' ')[0] + '!');
-        go(user.role === 'SUPER_ADMIN' ? '/admin/dashboard' : user.role === 'ADMIN' ? '/organizer/dashboard' : '/participant/dashboard');
+        go(isOrganizerRole(user.role) ? '/organizer/dashboard' : '/participant/dashboard');
       } else if (isOrganizer) {
         await registerOrganizer({ name: form.name, email: form.email, password: form.password });
-        notify('Application received. A platform administrator will review it before you can log in.');
+        notify('Application received. Your account will be reviewed before you can log in.');
         go('/login');
       } else {
         await register({ name: form.name, email: form.email, password: form.password });
@@ -65,7 +66,7 @@ export default function AuthPage({ mode }) {
     <div className="auth-form-side"><div className="auth-form">
       <div className="eyebrow dark-eyebrow">{isLogin ? 'WELCOME BACK' : isOrganizer ? 'ORGANIZER APPLICATION' : 'COME ON IN'}</div>
       <h1>{isLogin ? 'Log in.' : isOrganizer ? 'Host with Eventora.' : 'Join Eventora.'}</h1>
-      <p>{isLogin ? 'Pick up right where you left off.' : isOrganizer ? 'Your account is reviewed by a platform administrator before it can publish events.' : 'Make space for more of the good stuff.'}</p>
+      <p>{isLogin ? 'Pick up right where you left off.' : isOrganizer ? 'Your account is reviewed before it can publish events.' : 'Make space for more of the good stuff.'}</p>
       <form onSubmit={submit} noValidate>
         {!isLogin && <FormField label="Your name" required error={errors.name}><input value={form.name} onChange={set('name')} placeholder="Alex Morgan" autoComplete="name" maxLength={100}/></FormField>}
         <FormField label="Email address" required error={errors.email}><input type="email" value={form.email} onChange={set('email')} onBlur={() => { const normalized = normalizeEmail(form.email); if (normalized !== form.email) setForm((current) => ({ ...current, email: normalized })); }} placeholder="you@example.com" autoComplete="email" maxLength={254}/></FormField>

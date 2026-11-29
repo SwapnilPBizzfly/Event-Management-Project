@@ -1,18 +1,22 @@
 import React, { Suspense, lazy } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import DashboardLayout from '../components/dashboard/DashboardLayout';
-import AdminLayout from '../components/layout/AdminLayout';
 import MainNavigation from '../components/layout/MainNavigation';
 import { ProtectedRoute, RoleBasedRoute } from '../components/common/ProtectedRoute';
 import { LoadingState } from '../components/common/ui';
 import { useAuth } from '../hooks/useAuth';
+import { isOrganizer } from '../utils/roles';
 import HomePage from '../pages/participant/HomePage';
 import BrowseEvents from '../pages/participant/BrowseEvents';
 import { Empty, Unauthorized } from '../pages/auth/PlatformPages';
 
 // Route-level chunks: the public homepage stays in the initial bundle for a
 // fast first paint; dashboards, forms and settings load only when requested.
-const AccountSettings = lazy(() => import('../pages/auth/AccountSettings'));
+const OrganizerProfile = lazy(() => import('../pages/profile/OrganizerProfile'));
+const ParticipantProfile = lazy(() => import('../pages/profile/ParticipantProfile'));
+const ProfilePage = lazy(() => import('../pages/profile/ProfilePage'));
+const OrganizerSettings = lazy(() => import('../pages/settings/OrganizerSettings'));
+const ParticipantSettings = lazy(() => import('../pages/settings/ParticipantSettings'));
 const AuthPage = lazy(() => import('../pages/auth/AuthPage'));
 const NotificationsPage = lazy(() => import('../pages/participant/NotificationsPage'));
 const ParticipantDashboard = lazy(() => import('../pages/participant/ParticipantDashboard'));
@@ -32,31 +36,21 @@ const Organizer = organizerPage('Organizer');
 const ManageEvents = organizerPage('ManageEvents');
 const OrganizerHistory = organizerPage('OrganizerHistory');
 const OrganizerFeedback = organizerPage('OrganizerFeedback');
-const adminPage = (name) => lazy(() => import('../pages/admin/AdminPages')
-  .then((module) => ({ default: module[name] })));
-const AdminDashboard = adminPage('AdminDashboardPage');
-const AdminManagementPage = adminPage('AdminManagementPage');
-const AdminReports = adminPage('AdminReportsPage');
-const AdminSettings = adminPage('AdminSettingsPage');
-const AdminPayments = adminPage('AdminPaymentsPage');
 
 function DashboardRedirect() {
   const { user, loading } = useAuth();
   if (loading) return <div className="loading">Checking your session…</div>;
-  if (user?.role === 'SUPER_ADMIN') return <Navigate to="/admin/dashboard" replace/>;
-  return <Navigate to={user?.role === 'ADMIN' ? '/organizer/dashboard' : '/participant/dashboard'} replace/>;
+  return <Navigate to={isOrganizer(user?.role) ? '/organizer/dashboard' : '/participant/dashboard'} replace/>;
 }
 
 function DashboardRedirectSettings() {
   const { user, loading } = useAuth();
   if (loading) return <div className="loading">Checking your session…</div>;
-  if (user?.role === 'SUPER_ADMIN') return <Navigate to="/admin/settings" replace/>;
-  return <Navigate to={user?.role === 'ADMIN' ? '/organizer/settings' : '/participant/settings'} replace/>;
+  return <Navigate to={isOrganizer(user?.role) ? '/organizer/settings' : '/participant/settings'} replace/>;
 }
 
-const organizerShell = <ProtectedRoute><RoleBasedRoute roles={['ADMIN']}><DashboardLayout/></RoleBasedRoute></ProtectedRoute>;
+const organizerShell = <ProtectedRoute><RoleBasedRoute roles={['ORGANIZER']}><DashboardLayout/></RoleBasedRoute></ProtectedRoute>;
 const participantShell = <ProtectedRoute><RoleBasedRoute roles={['PARTICIPANT']}><DashboardLayout/></RoleBasedRoute></ProtectedRoute>;
-const adminShell = <ProtectedRoute><RoleBasedRoute roles={['SUPER_ADMIN']}><AdminLayout/></RoleBasedRoute></ProtectedRoute>;
 
 export default function AppRoutes() {
   return <><MainNavigation/><Suspense fallback={<div className="page-shell route-loading"><LoadingState label="Loading page…"/></div>}><Routes>
@@ -68,7 +62,6 @@ export default function AppRoutes() {
     <Route path="/register-organizer" element={<AuthPage mode="organizer"/>}/>
     <Route path="/dashboard" element={<DashboardRedirect/>}/>
     <Route path="/organizer" element={<Navigate to="/organizer/dashboard" replace/>}/>
-    <Route path="/admin" element={<Navigate to="/admin/dashboard" replace/>}/>
 
     <Route element={organizerShell}>
       <Route path="/organizer/dashboard" element={<Organizer/>}/>
@@ -90,8 +83,8 @@ export default function AppRoutes() {
       <Route path="/organizer/finance" element={<OrganizerFinance/>}/>
       <Route path="/organizer/tickets/verify" element={<OrganizerTicketVerification/>}/>
       <Route path="/organizer/notifications" element={<NotificationsPage/>}/>
-      <Route path="/organizer/profile" element={<AccountSettings profileOnly/>}/>
-      <Route path="/organizer/settings" element={<AccountSettings settingsOnly/>}/>
+      <Route path="/organizer/profile" element={<OrganizerProfile/>}/>
+      <Route path="/organizer/settings" element={<OrganizerSettings/>}/>
     </Route>
 
     <Route element={participantShell}>
@@ -107,29 +100,13 @@ export default function AppRoutes() {
       <Route path="/participant/completed" element={<ParticipantDashboard historyOnly initialFilter="completed"/>}/>
       <Route path="/participant/cancelled" element={<ParticipantDashboard historyOnly initialFilter="cancelled"/>}/>
       <Route path="/participant/missed" element={<ParticipantDashboard historyOnly initialFilter="missed"/>}/>
-      <Route path="/participant/profile" element={<AccountSettings profileOnly/>}/>
-      <Route path="/participant/settings" element={<AccountSettings settingsOnly/>}/>
+      <Route path="/participant/profile" element={<ParticipantProfile/>}/>
+      <Route path="/participant/settings" element={<ParticipantSettings/>}/>
       <Route path="/participant/notifications" element={<NotificationsPage/>}/>
     </Route>
 
-    <Route element={adminShell}>
-      <Route path="/admin/dashboard" element={<AdminDashboard/>}/>
-      <Route path="/admin/users" element={<AdminManagementPage kind="users"/>}/>
-      <Route path="/admin/organizers" element={<AdminManagementPage kind="organizers"/>}/>
-      <Route path="/admin/organizer-applications" element={<AdminManagementPage kind="organizerApplications"/>}/>
-      <Route path="/admin/participants" element={<AdminManagementPage kind="participants"/>}/>
-      <Route path="/admin/events" element={<AdminManagementPage kind="events"/>}/>
-      <Route path="/admin/categories" element={<AdminManagementPage kind="categories"/>}/>
-      <Route path="/admin/registrations" element={<AdminManagementPage kind="registrations"/>}/>
-      <Route path="/admin/payments" element={<AdminPayments/>}/>
-      <Route path="/admin/reports" element={<AdminReports/>}/>
-      <Route path="/admin/activity" element={<AdminManagementPage kind="activity"/>}/>
-      <Route path="/admin/profile" element={<AdminSettings/>}/>
-      <Route path="/admin/settings" element={<AdminSettings/>}/>
-    </Route>
-
     <Route path="/notifications" element={<ProtectedRoute><NotificationsPage/></ProtectedRoute>}/>
-    <Route path="/profile" element={<ProtectedRoute><AccountSettings profileOnly/></ProtectedRoute>}/>
+    <Route path="/profile" element={<ProtectedRoute><ProfilePage/></ProtectedRoute>}/>
     <Route path="/settings" element={<ProtectedRoute><DashboardRedirectSettings/></ProtectedRoute>}/>
     <Route path="/events/new" element={<Navigate to="/organizer/events/create" replace/>}/>
     <Route path="/events/:id/edit" element={<Navigate to="/organizer/events" replace/>}/>

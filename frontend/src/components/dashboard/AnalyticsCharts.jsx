@@ -21,7 +21,7 @@ export function BarChart({ title, data, valueLabel = 'records' }) {
   const barWidth = Math.min(34, 320 / data.length * 0.55);
   const step = 320 / data.length;
   return <article className="chart-card">
-    <div className="chart-heading"><div><span className="eyebrow dark-eyebrow">LAST SIX MONTHS</span><h3>{title}</h3></div><BarChart3 size={18} aria-hidden="true"/></div>
+    <div className="chart-heading"><div><span className="eyebrow dark-eyebrow">LAST SIX MONTHS</span><h3>{title}</h3></div><div className="chart-heading-meta"><span className="chart-metric-chip">{valueLabel}</span><BarChart3 size={18} aria-hidden="true"/></div></div>
     {data.length === 0 && <p className="chart-empty">No registrations in this period.</p>}
     <svg className="chart-svg" viewBox="0 0 320 150" role="img" aria-labelledby={headingId} preserveAspectRatio="xMidYMid meet" hidden={data.length === 0}>
       <title id={headingId}>{`${title}: ${data.map((item) => `${item.label} ${item.count} ${valueLabel}`).join(', ')}`}</title>
@@ -45,7 +45,7 @@ export function DonutChart({ title, segments, valueLabel = 'events' }) {
   const circumference = 2 * Math.PI * radius;
   let offset = 0;
   return <article className="chart-card">
-    <div className="chart-heading"><div><span className="eyebrow dark-eyebrow">CURRENT MIX</span><h3>{title}</h3></div><PieChart size={18} aria-hidden="true"/></div>
+    <div className="chart-heading"><div><span className="eyebrow dark-eyebrow">CURRENT MIX</span><h3>{title}</h3></div><div className="chart-heading-meta"><span className="chart-metric-chip">{valueLabel}</span><PieChart size={18} aria-hidden="true"/></div></div>
     <div className="donut-layout">
       <svg className="donut-svg" viewBox="0 0 120 120" role="img" aria-labelledby={headingId}>
         <title id={headingId}>{`${title}: ${visible.map((segment) => `${segment.label} ${segment.value}`).join(', ') || `No ${valueLabel} yet`}`}</title>

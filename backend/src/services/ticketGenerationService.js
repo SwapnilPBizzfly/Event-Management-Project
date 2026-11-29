@@ -72,7 +72,7 @@ async function mine(participantId) {
   }));
 }
 
-async function verifyForOrganizer(token, organizerId, { isSuperAdmin = false } = {}) {
+async function verifyForOrganizer(token, organizerId) {
   const payload = verify(token);
   if (!payload) throw httpError(400, 'This QR code is invalid.');
   const ticket = await prisma.digitalTicket.findUnique({
@@ -88,7 +88,7 @@ async function verifyForOrganizer(token, organizerId, { isSuperAdmin = false } =
     },
   });
   if (!ticket) throw httpError(404, 'Ticket not found.');
-  if (!isSuperAdmin && ticket.registration.event.organizerId !== organizerId) throw httpError(404, 'Ticket not found.');
+  if (ticket.registration.event.organizerId !== organizerId) throw httpError(404, 'Ticket not found.');
   if (ticket.status === 'CANCELLED' || ticket.registration.status === 'CANCELLED') {
     throw httpError(409, 'This ticket has been cancelled.');
   }

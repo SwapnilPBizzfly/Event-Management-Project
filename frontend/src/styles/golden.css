@@ -272,9 +272,11 @@ p { line-height: 1.65; }
 .nav {
   height: var(--app-header-height);
   padding-inline: clamp(16px, 3vw, 48px);
-  background: var(--bg-header);
-  border-bottom: 1px solid var(--border);
-  box-shadow: var(--shadow-sm);
+  /* The authenticated top bar is part of the dashboard canvas, not a separate
+     surface: it must use the same background so no horizontal strip appears. */
+  background: var(--bg-app);
+  border-bottom: 1px solid var(--border-subtle);
+  box-shadow: none;
 }
 
 .nav .brand,
@@ -340,7 +342,7 @@ p { line-height: 1.65; }
 .profile-menu-trigger { border-radius: 10px; }
 .profile-menu-trigger:hover,
 .profile-menu-trigger[aria-expanded='true'] { background: var(--bg-hover); border-color: var(--border); }
-.unread-dot { background: var(--danger); color: #fff; border-color: var(--bg-header); }
+.unread-dot { background: var(--danger); color: #fff; border-color: var(--bg-app); }
 
 .profile-popover,
 .notification-popover,

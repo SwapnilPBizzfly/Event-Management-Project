@@ -7,12 +7,72 @@ const activityLogRepository = require('../repositories/activityLogRepository');
 const subscriptionRepository = require('../repositories/subscriptionRepository');
 const userRepository = require('../repositories/userRepository');
 const preferenceRepository = require('../repositories/preferenceRepository');
+const organizationRepository = require('../repositories/organizationRepository');
 const feedbackRepository = require('../repositories/feedbackRepository');
 const notificationService = require('./notificationService');
 const { prisma } = require('../config/prisma');
 const { httpError } = require('../utils/httpError');
 const { notifySafely } = require('../utils/notify');
 const { derivedStatus } = require('./organizerService');
+const { isOrganizer } = require('../utils/roles');
+
+// Organizer authorization goes through the shared two-role helper.
+const organizerProfileFields = ['designation', 'location'];
+const participantProfileFields = ['dateOfBirth', 'city', 'state', 'countryName'];
+const profileWriteDenyList = ['role', 'isActive', 'email', 'password', 'photoUrl', 'organizerStatus', 'organizerApprovedAt', 'organizerApprovedById', 'id', 'userId'];
+
+const booleanPreferenceFields = [
+  'compactLayout', 'emailNotifications', 'inAppNotifications', 'notifyEvents',
+  'notifyRegistrations', 'notifyReminders', 'notifySystem', 'paymentNotifications',
+  'securityAlerts', 'promotionalAnnouncements', 'dataProcessingConsent',
+  'accountClosureRequested', 'registrationAutoConfirm', 'registrationOpen',
+  'payoutEnabled', 'transactionAlerts', 'registrationConfirmations', 'ticketNotifications',
+];
+const organizerPreferenceFields = [
+  'defaultEventCategory', 'defaultEventVisibility', 'registrationAutoConfirm',
+  'registrationOpen', 'reminderLeadHours', 'defaultTicketKind', 'defaultTicketPrice',
+  'payoutEnabled', 'payoutMethod', 'transactionAlerts',
+];
+const participantPreferenceFields = [
+  'preferredCategories', 'preferredLocations', 'registrationConfirmations', 'ticketNotifications',
+];
+const preferenceDefaults = {
+  theme: 'light',
+  compactLayout: false,
+  language: 'en',
+  timezone: 'UTC',
+  dateFormat: 'DD/MM/YYYY',
+  emailNotifications: true,
+  inAppNotifications: true,
+  notifyEvents: true,
+  notifyRegistrations: true,
+  notifyReminders: true,
+  notifySystem: true,
+  paymentNotifications: true,
+  securityAlerts: true,
+  promotionalAnnouncements: false,
+  profileVisibility: 'PRIVATE',
+  communicationPreferences: null,
+  dataProcessingConsent: true,
+  accountClosureRequested: false,
+  closureReason: null,
+  defaultEventCategory: null,
+  defaultEventVisibility: 'PUBLIC',
+  registrationAutoConfirm: true,
+  registrationOpen: true,
+  reminderLeadHours: 24,
+  defaultTicketKind: 'STANDARD',
+  defaultTicketPrice: null,
+  payoutEnabled: false,
+  payoutMethod: null,
+  transactionAlerts: true,
+  preferredCategories: null,
+  preferredLocations: null,
+  registrationConfirmations: true,
+  ticketNotifications: true,
+};
+const preferenceFields = Object.keys(preferenceDefaults);
+const preferenceWriteDenyList = ['role', 'userId', 'id', 'updatedAt'];
 
 async function search(user, query) {
   const q = String(query.q || '').trim();
@@ -20,7 +80,7 @@ async function search(user, query) {
   if (q.length < 2) return { events: [], registrations: [], history: [] };
 
   const contains = { contains: q, mode: 'insensitive' };
-  if (user.role === 'ADMIN') {
+  if (isOrganizer(user.role)) {
     const [events, registrations, history] = await Promise.all([
       eventRepository.findForSearch({
         organizerId: user.id,
@@ -82,17 +142,69 @@ async function search(user, query) {
   return { events, registrations, history };
 }
 
-async function participantDashboard(user) {
-  const registrations = await registrationRepository.findForParticipantDashboard(user.id);
-  const now = new Date();
-  const ended = (registration) => (registration.event.endAt || registration.event.eventDate) <= now;
+function compactDashboardRegistration(row) {
+  const event = row.event || {};
   return {
-    counts: {
-      myRegistrations: registrations.filter((row) => row.status === 'REGISTERED' && !ended(row) && row.event.status !== 'CANCELLED').length,
-      completedEvents: registrations.filter((row) => row.status === 'REGISTERED' && row.attendance === 'ATTENDED' && ended(row)).length,
-      cancelledEvents: registrations.filter((row) => row.status === 'CANCELLED').length,
-      missedEvents: registrations.filter((row) => row.status === 'REGISTERED' && ended(row) && row.attendance !== 'ATTENDED' && row.event.status !== 'CANCELLED').length,
+    id: row.id,
+    status: row.status,
+    attendance: row.attendance,
+    registeredAt: row.registeredAt,
+    firstName: row.firstName,
+    lastName: row.lastName,
+    emailSnapshot: row.emailSnapshot,
+    event: {
+      id: event.id,
+      title: event.title,
+      eventDate: event.eventDate,
+      endAt: event.endAt,
+      eventType: event.eventType,
+      venueName: event.venueName,
+      location: event.location,
+      city: event.city,
+      status: event.status,
+      registrationDeadline: event.registrationDeadline,
     },
+  };
+}
+
+async function participantDashboard(user) {
+  const now = new Date();
+  const [registrations, profile, inbox] = await Promise.all([
+    registrationRepository.findForParticipantDashboard(user.id),
+    getProfile(user),
+    notificationService.list(user.id, { page: 1, limit: 4, sort: 'newest' })
+      .catch(() => ({ notifications: [], stats: { unread: 0 } })),
+  ]);
+
+  const ended = (registration) => new Date(registration.event.endAt || registration.event.eventDate) <= now;
+  const counts = {
+    totalRegistrations: registrations.filter((row) => row.status === 'REGISTERED').length,
+    myRegistrations: registrations.filter((row) => row.status === 'REGISTERED' && !ended(row) && row.event.status !== 'CANCELLED').length,
+    completedEvents: registrations.filter((row) => row.status === 'REGISTERED' && row.attendance === 'ATTENDED' && ended(row)).length,
+    cancelledEvents: registrations.filter((row) => row.status === 'CANCELLED').length,
+    missedEvents: registrations.filter((row) => row.status === 'REGISTERED' && ended(row) && row.attendance !== 'ATTENDED' && row.event.status !== 'CANCELLED').length,
+  };
+
+  const upcomingRegistrations = registrations
+    .filter((row) => row.status === 'REGISTERED' && row.event.status !== 'CANCELLED' && !ended(row))
+    .sort((a, b) => new Date(a.event.eventDate) - new Date(b.event.eventDate))
+    .slice(0, 3)
+    .map(compactDashboardRegistration);
+
+  return {
+    profile,
+    counts,
+    attendance: {
+      attended: counts.completedEvents,
+      upcoming: counts.myRegistrations,
+      missed: counts.missedEvents,
+      cancelled: counts.cancelledEvents,
+      total: registrations.length,
+    },
+    unreadCount: inbox.stats.unread,
+    notifications: inbox.notifications,
+    upcomingRegistrations,
+    recentRegistrations: registrations.slice(0, 6).map(compactDashboardRegistration),
   };
 }
 
@@ -211,12 +323,30 @@ async function unsubscribe(user) {
 async function getProfile(user) {
   const profile = await userRepository.findProfileById(user.id);
   if (!profile) return null;
-  const { photoUrl, ...safeProfile } = profile;
-  return { ...safeProfile, hasPhoto: Boolean(photoUrl) };
+  const { photoUrl, dateOfBirth, ...safeProfile } = profile;
+  return {
+    ...safeProfile,
+    dateOfBirth: dateOfBirth ? dateOfBirth.toISOString().slice(0, 10) : null,
+    roleLabel: isOrganizer(user.role) ? 'Organizer' : 'Participant',
+    hasPhoto: Boolean(photoUrl),
+  };
 }
 
 async function updateProfile(user, body) {
-  const { name, mobile } = body || {};
+  const input = body || {};
+  const denied = profileWriteDenyList.find((field) => input[field] !== undefined);
+  if (denied) throw httpError(400, `${denied} cannot be changed from the profile form.`);
+
+  const organizerFields = organizerProfileFields.filter((field) => input[field] !== undefined);
+  const participantFields = participantProfileFields.filter((field) => input[field] !== undefined);
+  if (!isOrganizer(user.role) && organizerFields.length) {
+    throw httpError(403, 'Organizer profile fields are only available to organizers.');
+  }
+  if (user.role !== 'PARTICIPANT' && participantFields.length) {
+    throw httpError(403, 'Participant profile fields are only available to participants.');
+  }
+
+  const { name, mobile } = input;
   if (
     typeof name !== 'string'
     || name.trim().length < 2
@@ -225,11 +355,78 @@ async function updateProfile(user, body) {
   ) {
     throw httpError(400, 'Enter a valid name and mobile number.');
   }
-  await userRepository.updatePublic(
-    user.id,
-    { name: name.trim(), mobile: mobile?.trim() || null },
-  );
+
+  const data = { name: name.trim(), mobile: mobile?.trim() || null };
+  for (const field of organizerFields) data[field] = input[field];
+  for (const field of participantFields) {
+    if (field === 'dateOfBirth') {
+      data.dateOfBirth = input.dateOfBirth ? new Date(`${String(input.dateOfBirth).slice(0, 10)}T00:00:00.000Z`) : null;
+    } else if (field === 'countryName') {
+      data.country = input.countryName;
+    } else {
+      data[field] = input[field];
+    }
+  }
+
+  await userRepository.update(user.id, data);
   return getProfile(user);
+}
+
+async function getProfileOverview(user) {
+  if (isOrganizer(user.role)) {
+    const [totalEventsCreated, totalParticipants, owner] = await Promise.all([
+      prisma.event.count({ where: { organizerId: user.id } }),
+      prisma.registration.count({ where: { event: { organizerId: user.id }, status: 'REGISTERED' } }),
+      userRepository.findById(user.id),
+    ]);
+    return {
+      totalEventsCreated,
+      totalParticipants,
+      verificationStatus: owner?.organizerStatus || (owner?.isActive ? 'APPROVED' : 'PENDING'),
+      accountCreatedAt: owner?.createdAt || null,
+    };
+  }
+  if (user.role === 'PARTICIPANT') {
+    const [registrations, owner] = await Promise.all([
+      prisma.registration.findMany({
+        where: { participantId: user.id },
+        select: { status: true, attendance: true, registeredAt: true, event: { select: { eventDate: true, endAt: true, status: true } } },
+      }),
+      userRepository.findById(user.id),
+    ]);
+    const now = Date.now();
+    const ended = (row) => new Date(row.event.endAt || row.event.eventDate).getTime() <= now;
+    return {
+      totalRegistrations: registrations.length,
+      upcomingEvents: registrations.filter((row) => row.status === 'REGISTERED' && row.event.status !== 'CANCELLED' && !ended(row)).length,
+      completedEvents: registrations.filter((row) => row.status === 'REGISTERED' && row.attendance === 'ATTENDED' && ended(row)).length,
+      cancelledRegistrations: registrations.filter((row) => row.status === 'CANCELLED').length,
+      accountCreatedAt: owner?.createdAt || null,
+    };
+  }
+  throw httpError(403, 'This account role is not enabled.');
+}
+
+async function exportAccountData(user) {
+  const [profile, preferences] = await Promise.all([
+    getProfile(user),
+    getPreferences(user),
+  ]);
+  const payload = { exportedAt: new Date().toISOString(), profile, preferences };
+  if (isOrganizer(user.role)) {
+    const [organization, events] = await Promise.all([
+      organizationRepository.getByUser(user.id),
+      prisma.event.findMany({ where: { organizerId: user.id }, select: { id: true, title: true, eventDate: true, status: true, createdAt: true } }),
+    ]);
+    payload.organization = organization;
+    payload.events = events;
+  } else if (user.role === 'PARTICIPANT') {
+    payload.registrations = await prisma.registration.findMany({
+      where: { participantId: user.id },
+      select: { id: true, eventId: true, status: true, attendance: true, registeredAt: true, cancelledAt: true },
+    });
+  }
+  return payload;
 }
 
 async function changePassword(user, body) {
@@ -253,9 +450,11 @@ async function changePassword(user, body) {
   await userRepository.update(user.id, { password: await bcrypt.hash(newPassword, 12) });
 }
 
-const preferenceFields = ['theme', 'notifyEvents', 'notifyRegistrations', 'notifyReminders', 'notifySystem'];
 const preferenceView = (preferences) => Object.fromEntries(
-  preferenceFields.map((field) => [field, preferences?.[field] ?? (field === 'theme' ? 'light' : true)]),
+  preferenceFields.map((field) => {
+    const value = preferences?.[field] ?? preferenceDefaults[field];
+    return [field, field === 'defaultTicketPrice' && value != null ? Number(value) : value];
+  }),
 );
 
 async function getPreferences(user) {
@@ -263,15 +462,30 @@ async function getPreferences(user) {
 }
 
 async function updatePreferences(user, body) {
-  const data = {};
-  if (body.theme !== undefined) {
-    if (!['light', 'dark'].includes(body.theme)) throw httpError(400, 'Theme must be light or dark.');
-    data.theme = body.theme;
+  const input = body || {};
+  const denied = preferenceWriteDenyList.find((field) => input[field] !== undefined);
+  if (denied) throw httpError(400, `${denied} cannot be changed from preference forms.`);
+
+  const organizerFields = organizerPreferenceFields.filter((field) => input[field] !== undefined);
+  const participantFields = participantPreferenceFields.filter((field) => input[field] !== undefined);
+  if (!isOrganizer(user.role) && organizerFields.length) {
+    throw httpError(403, 'Organizer preferences are available to organizers only.');
   }
-  for (const field of ['notifyEvents', 'notifyRegistrations', 'notifyReminders', 'notifySystem']) {
-    if (body[field] === undefined) continue;
-    if (typeof body[field] !== 'boolean') throw httpError(400, `${field} must be true or false.`);
-    data[field] = body[field];
+  if (user.role !== 'PARTICIPANT' && participantFields.length) {
+    throw httpError(403, 'Participant preferences are available to participants only.');
+  }
+
+  const data = {};
+  for (const field of preferenceFields) {
+    if (input[field] === undefined) continue;
+    const value = input[field];
+    if (booleanPreferenceFields.includes(field) && typeof value !== 'boolean') {
+      throw httpError(400, `${field} must be true or false.`);
+    }
+    if (field === 'reminderLeadHours' && (!Number.isInteger(value) || value < 1 || value > 168)) {
+      throw httpError(400, 'Reminder lead time must be between 1 and 168 hours.');
+    }
+    data[field] = value;
   }
   return preferenceView(await preferenceRepository.upsert(user.id, data));
 }
@@ -348,6 +562,8 @@ module.exports = {
   unsubscribe,
   getProfile,
   updateProfile,
+  getProfileOverview,
+  exportAccountData,
   changePassword,
   getPreferences,
   updatePreferences,

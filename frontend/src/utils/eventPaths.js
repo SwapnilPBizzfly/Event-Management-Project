@@ -1,11 +1,13 @@
+import { isOrganizer } from './roles';
+
 export function eventBrowsePath(role) {
-  if (role === 'ADMIN') return '/organizer/events';
+  if (isOrganizer(role)) return '/organizer/events';
   if (role === 'PARTICIPANT') return '/participant/events';
   return '/events';
 }
 
 export function eventDetailPath(id, role) {
-  if (role === 'ADMIN') return `/organizer/events/${id}`;
+  if (isOrganizer(role)) return `/organizer/events/${id}`;
   if (role === 'PARTICIPANT') return `/participant/events/${id}`;
   return `/events/${id}`;
 }

@@ -74,10 +74,10 @@ function lockEventForCancellation(client, eventId) {
   return client.$queryRaw`SELECT id, event_date, registration_deadline, status FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
 }
 
-function cancel(client, id, participantId) {
+function cancel(client, id, participantId, reason = null) {
   return client.registration.updateMany({
     where: { id, participantId, status: 'REGISTERED' },
-    data: { status: 'CANCELLED' },
+    data: { status: 'CANCELLED', cancelledAt: new Date(), cancellationReason: reason },
   });
 }
 

@@ -11,6 +11,7 @@ import {
   isGroupActive,
   isNavItemActive,
 } from '../navigation/navConfig';
+import { isOrganizer } from '../../utils/roles';
 
 function SidebarTooltip({ label, children, disabled }) {
   if (disabled) return children;
@@ -111,7 +112,7 @@ export default function Sidebar({ open = false, collapsed = false, onClose = () 
     >
       <div className="app-sidebar-header">
         <div className="app-sidebar-brand">
-          <Brand to={role === 'SUPER_ADMIN' ? '/admin/dashboard' : role === 'ADMIN' ? '/organizer/dashboard' : '/participant/dashboard'} variant="navbar" />
+          <Brand to={isOrganizer(role) ? '/organizer/dashboard' : '/participant/dashboard'} variant="navbar" />
         </div>
         <div className="app-sidebar-header-actions">
           <button
@@ -170,7 +171,9 @@ export default function Sidebar({ open = false, collapsed = false, onClose = () 
       </nav>
 
       <div className="app-sidebar-footer">
-        <div className="app-sidebar-footer-group">
+        {/* Organizers have Profile and Settings in their Event Management group;
+            other roles keep the shared footer shortcuts. */}
+        {!isOrganizer(role) && <div className="app-sidebar-footer-group">
           <SidebarTooltip label="Profile" disabled={!isCompact}>
             <NavLink
               to={profilePath}
@@ -193,7 +196,7 @@ export default function Sidebar({ open = false, collapsed = false, onClose = () 
               <span className="app-sidebar-link-label">Settings</span>
             </NavLink>
           </SidebarTooltip>
-        </div>
+        </div>}
         <SidebarTooltip label="Log out" disabled={!isCompact}>
           <button
             type="button"

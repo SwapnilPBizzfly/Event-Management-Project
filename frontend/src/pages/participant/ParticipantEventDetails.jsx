@@ -12,6 +12,7 @@ import Modal from '../../components/common/Modal';
 import { ConfirmationModal, FormField, LoadingState } from '../../components/common/ui';
 import { CharacterCounter, PhoneInput } from '../../components/common/FormControls';
 import { countryFromPhone, hasError, serverErrors, validateFeedback, validateRegistration } from '../../utils/validation';
+import { isOrganizer } from '../../utils/roles';
 
 const date = (value) => value ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Not specified';
 const blank = { firstName: '', lastName: '', email: '', mobile: '', country: 'US', gender: '', organization: '', designation: '', specialRequirements: '' };
@@ -185,7 +186,7 @@ export default function ParticipantEventDetails() {
               : event.collectMoney || Number(event.amountPerPerson) > 0
                 ? <div className="notice">Online tickets have not been configured for this paid event. Contact the organizer to purchase a ticket; direct registration is disabled.</div>
                 : <button type="button" className="btn btn-dark full" disabled={!eligibility.open} onClick={() => { setErrors({}); setMessage(''); setOpen(true); }}>Register <ArrowRight size={16}/></button>
-            : user?.role === 'ADMIN'
+            : isOrganizer(user?.role)
               ? <div className="inline-actions"><Link className="btn btn-dark full" to={`/organizer/events/edit/${id}`}>Manage event <ArrowRight size={16}/></Link><Link className="btn btn-outline full" to={`/organizer/events/${id}/tickets`}>Manage tickets</Link><Link className="btn btn-outline full" to="/organizer/finance">View payments</Link></div>
               : <Link className="btn btn-dark full" to="/login">Log in to register <ArrowRight size={16}/></Link>}
         {message && !open && <div className="notice notice-error" role="alert">{message}</div>}

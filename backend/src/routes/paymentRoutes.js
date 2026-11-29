@@ -35,20 +35,16 @@ router.get('/tickets/:id/qr', allowRoles('PARTICIPANT'), uuidParam('id'), contro
 router.get('/tickets/:id/pdf', allowRoles('PARTICIPANT'), uuidParam('id'), controller.ticketPdf);
 
 // Organizer-scoped finance and ticket verification.
-router.get('/organizer/analytics', allowRoles('ADMIN'), controller.organizerAnalytics);
-router.get('/organizer/orders', allowRoles('ADMIN'), controller.organizerOrders);
-router.get('/organizer/payments', allowRoles('ADMIN'), controller.organizerPayments);
-router.post('/tickets/verify', sensitiveWriteLimit, allowRoles('ADMIN', 'SUPER_ADMIN'), controller.verifyTicket);
+router.get('/organizer/analytics', allowRoles('ORGANIZER'), controller.organizerAnalytics);
+router.get('/organizer/orders', allowRoles('ORGANIZER'), controller.organizerOrders);
+router.get('/organizer/payments', allowRoles('ORGANIZER'), controller.organizerPayments);
+router.post('/tickets/verify', sensitiveWriteLimit, allowRoles('ORGANIZER'), controller.verifyTicket);
 
-// Refunds: organizers request, super admins approve or reject when approval is required.
-router.post('/refunds', sensitiveWriteLimit, allowRoles('PARTICIPANT', 'ADMIN', 'SUPER_ADMIN'), controller.requestRefund);
-router.get('/refunds/pending', allowRoles('ADMIN', 'SUPER_ADMIN'), controller.pendingRefunds);
-router.post('/refunds/:id/process', sensitiveWriteLimit, allowRoles('SUPER_ADMIN'), uuidParam('id'), controller.processRefund);
-router.post('/refunds/:id/reject', sensitiveWriteLimit, allowRoles('SUPER_ADMIN'), uuidParam('id'), controller.rejectRefund);
-
-// Platform-wide reporting.
-router.get('/admin/analytics', allowRoles('SUPER_ADMIN'), controller.adminAnalytics);
-router.get('/admin/payments/export', allowRoles('SUPER_ADMIN'), controller.adminPaymentsExport);
-router.get('/admin/payments', allowRoles('SUPER_ADMIN'), controller.adminPayments);
+// Refunds: participants and organizers request; organizers approve, process or
+// reject requests that belong to their own events.
+router.post('/refunds', sensitiveWriteLimit, allowRoles('PARTICIPANT', 'ORGANIZER'), controller.requestRefund);
+router.get('/refunds/pending', allowRoles('ORGANIZER'), controller.pendingRefunds);
+router.post('/refunds/:id/process', sensitiveWriteLimit, allowRoles('ORGANIZER'), uuidParam('id'), controller.processRefund);
+router.post('/refunds/:id/reject', sensitiveWriteLimit, allowRoles('ORGANIZER'), uuidParam('id'), controller.rejectRefund);
 
 module.exports = router;

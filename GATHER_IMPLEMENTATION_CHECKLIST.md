@@ -118,7 +118,7 @@
 - [x] Seat counts sum `order.quantity` so one multi-seat order holds and releases the correct number of seats; ticket check-in is conditionally claimed so simultaneous scans cannot both succeed.
 
 ## Constraints honored
-- [x] `SUPER_ADMIN` login, `/api/admin` and `/admin/*` are active; organizer signup is inactive until super-admin approval.
+- [x] Exactly two roles, `ORGANIZER` and `PARTICIPANT`; organizer signup is active immediately and there is no `/api/admin` or `/admin/*` surface.
 - [x] No plain-text passwords, no dummy dashboard data, no frontend-only business validation, no cross-user data access.
 - [x] No simulated payments or fake success screens; paid confirmation requires HMAC verification plus an authoritative gateway payment read.
 - [x] Deleting a notification only deletes the notification row; events and registrations are untouched.

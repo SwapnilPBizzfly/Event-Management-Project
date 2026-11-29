@@ -10,7 +10,7 @@ async function createUser(role, label) {
   const response = await request(app).post('/api/auth/register').send({ name: label, email, password: 'StrongPass123!' });
   if (response.status !== 201) throw new Error(JSON.stringify(response.body));
   const user = response.body.data.user;
-  await prisma.user.update({ where: { id: user.id }, data: { role: role === 'ADMIN' ? 'ADMIN' : 'PARTICIPANT', mobile: '1234567890' } });
+  await prisma.user.update({ where: { id: user.id }, data: { role: role === 'ORGANIZER' ? 'ORGANIZER' : 'PARTICIPANT', mobile: '1234567890' } });
   const login = await request(app).post('/api/auth/login').send({ email, password: 'StrongPass123!' });
   return { user: { ...user, role }, token: login.body.data.token, email };
 }
@@ -21,7 +21,7 @@ async function makeEvent(capacity = 4, title = 'Test Event') {
   return response.body.data.event;
 }
 beforeAll(async () => {
-  ({ user: admin, token: adminToken } = await createUser('ADMIN', 'Admin'));
+  ({ user: admin, token: adminToken } = await createUser('ORGANIZER', 'Organizer'));
   ({ user: participant, token } = await createUser('PARTICIPANT', 'Participant'));
   ({ user: other, token: otherToken } = await createUser('PARTICIPANT', 'Other'));
 });
@@ -142,10 +142,13 @@ describe('subscriptions and notifications', () => {
 });
 
 describe('role access boundary', () => {
-  it('keeps platform super-admin endpoints behind the SUPER_ADMIN role', async () => {
-    expect((await request(app).get('/api/admin/dashboard/stats').set('Authorization', `Bearer ${adminToken}`)).status).toBe(403);
-    expect((await request(app).get('/api/admin/dashboard/stats').set('Authorization', `Bearer ${token}`)).status).toBe(403);
-    expect((await request(app).get('/api/admin/dashboard/stats')).status).toBe(401);
+  it('exposes only the two application roles and no platform administrator surface', async () => {
+    expect((await request(app).get('/api/admin/dashboard/stats').set('Authorization', `Bearer ${adminToken}`)).status).toBe(404);
+    expect((await request(app).get('/api/admin/dashboard/stats').set('Authorization', `Bearer ${token}`)).status).toBe(404);
+    expect((await request(app).get('/api/events').set('Authorization', `Bearer ${token}`)).status).toBe(200);
+    expect((await request(app).post('/api/events').set('Authorization', `Bearer ${token}`).send({})).status).toBe(403);
+    const login = await request(app).post('/api/auth/login').send({ email: admin.email, password: 'StrongPass123!' });
+    expect(login.body.data.user.role).toBe('ORGANIZER');
   });
 });
 
@@ -278,7 +281,7 @@ describe('notification center APIs and triggers', () => {
     const beforeUnsubscribe = new Date();
     expect((await request(app).post('/api/subscriptions').set('Authorization', `Bearer ${token}`)).status).toBe(201);
     expect((await request(app).delete('/api/subscriptions').set('Authorization', `Bearer ${token}`)).status).toBe(200);
-    const organizer = await prisma.user.findFirst({ where: { role: 'ADMIN', isActive: true }, select: { id: true } });
+    const organizer = await prisma.user.findFirst({ where: { role: 'ORGANIZER', isActive: true }, select: { id: true } });
     expect(await prisma.notification.count({ where: { userId: organizer.id, type: 'SUBSCRIPTION_CANCELLED', createdAt: { gte: beforeUnsubscribe } } })).toBeGreaterThan(0);
   });
 
@@ -387,5 +390,134 @@ describe('profile photo management', () => {
     expect(removed.status).toBe(200);
     expect((await request(app).get('/api/profile/photo').set('Authorization', `Bearer ${token}`)).status).toBe(404);
     expect((await prisma.user.findUnique({ where: { id: participant.id }, select: { photoUrl: true } })).photoUrl).toBeNull();
+  });
+});
+
+describe('role-specific profiles and settings', () => {
+  it('keeps organizer and participant profile fields behind their roles and denies identity changes', async () => {
+    const organizerUpdate = await request(app)
+      .put('/api/profile')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: 'Organizer Profile', mobile: '1234567890', designation: 'Event Director', location: 'Bengaluru' });
+    expect(organizerUpdate.status).toBe(200);
+    expect(organizerUpdate.body.data.user.designation).toBe('Event Director');
+    expect(organizerUpdate.body.data.user.roleLabel).toBe('Organizer');
+    expect(organizerUpdate.body.data.user).not.toHaveProperty('photoUrl');
+
+    const participantUpdate = await request(app)
+      .put('/api/profile')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Participant Profile', mobile: '1234567890', dateOfBirth: '1998-04-12',
+        city: 'Pune', state: 'Maharashtra', countryName: 'India',
+      });
+    expect(participantUpdate.status).toBe(200);
+    expect(participantUpdate.body.data.user.dateOfBirth).toBe('1998-04-12');
+    expect(participantUpdate.body.data.user.city).toBe('Pune');
+    expect(participantUpdate.body.data.user.country).toBe('India');
+    expect(participantUpdate.body.data.user.roleLabel).toBe('Participant');
+
+    expect((await request(app).put('/api/profile').set('Authorization', `Bearer ${token}`).send({ name: 'Cross Role', designation: 'Not allowed' })).status).toBe(403);
+    expect((await request(app).put('/api/profile').set('Authorization', `Bearer ${adminToken}`).send({ name: 'Cross Role', city: 'Not allowed' })).status).toBe(403);
+    expect((await request(app).put('/api/profile').set('Authorization', `Bearer ${token}`).send({ name: 'Changed', userId: admin.id })).status).toBe(400);
+    expect((await request(app).put('/api/profile').set('Authorization', `Bearer ${token}`).send({ name: 'Changed', role: 'ORGANIZER' })).status).toBe(400);
+  });
+
+  it('exposes role-specific overview totals and a private data export', async () => {
+    const organizerOverview = await request(app).get('/api/profile/overview').set('Authorization', `Bearer ${adminToken}`);
+    expect(organizerOverview.status).toBe(200);
+    expect(organizerOverview.body.data.totalEventsCreated).toBeGreaterThanOrEqual(0);
+    expect(organizerOverview.body.data.totalParticipants).toBeGreaterThanOrEqual(0);
+    expect(organizerOverview.body.data.verificationStatus).toBeTruthy();
+
+    const participantOverview = await request(app).get('/api/profile/overview').set('Authorization', `Bearer ${token}`);
+    expect(participantOverview.status).toBe(200);
+    expect(participantOverview.body.data).toMatchObject({
+      totalRegistrations: expect.any(Number),
+      upcomingEvents: expect.any(Number),
+      completedEvents: expect.any(Number),
+      cancelledRegistrations: expect.any(Number),
+    });
+
+    const exported = await request(app).get('/api/profile/export').set('Authorization', `Bearer ${token}`);
+    expect(exported.status).toBe(200);
+    expect(exported.body.data.profile.email).toBe(participant.email);
+    expect(Array.isArray(exported.body.data.registrations)).toBe(true);
+    expect(exported.body.data).not.toHaveProperty('events');
+  });
+
+  it('persists appearance, notification, privacy and role-specific preference fields', async () => {
+    const saved = await request(app)
+      .put('/api/settings/preferences')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        theme: 'system', compactLayout: true, emailNotifications: false,
+        profileVisibility: 'PUBLIC', preferredCategories: 'Workshop,Conference',
+        registrationConfirmations: false,
+      });
+    expect(saved.status).toBe(200);
+    expect(saved.body.data.theme).toBe('system');
+    expect(saved.body.data.compactLayout).toBe(true);
+    expect(saved.body.data.emailNotifications).toBe(false);
+    expect(saved.body.data.profileVisibility).toBe('PUBLIC');
+    expect(saved.body.data.preferredCategories).toBe('Workshop,Conference');
+
+    const reloaded = await request(app).get('/api/settings/preferences').set('Authorization', `Bearer ${token}`);
+    expect(reloaded.body.data).toMatchObject({
+      theme: 'system', compactLayout: true, emailNotifications: false,
+      profileVisibility: 'PUBLIC', preferredCategories: 'Workshop,Conference',
+      registrationConfirmations: false,
+    });
+
+    const organizerPrefs = await request(app)
+      .put('/api/settings/preferences')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ reminderLeadHours: 12, defaultTicketKind: 'VIP', payoutEnabled: true, payoutMethod: 'UPI' });
+    expect(organizerPrefs.status).toBe(200);
+    expect(organizerPrefs.body.data.reminderLeadHours).toBe(12);
+    expect(organizerPrefs.body.data.payoutMethod).toBe('UPI');
+
+    expect((await request(app).put('/api/settings/preferences').set('Authorization', `Bearer ${token}`).send({ theme: 'neon' })).status).toBe(400);
+    expect((await request(app).put('/api/settings/preferences').set('Authorization', `Bearer ${token}`).send({ compactLayout: 'yes' })).status).toBe(400);
+    expect((await request(app).put('/api/settings/preferences').set('Authorization', `Bearer ${token}`).send({ payoutEnabled: true })).status).toBe(403);
+    expect((await request(app).put('/api/settings/preferences').set('Authorization', `Bearer ${adminToken}`).send({ preferredCategories: 'Workshop' })).status).toBe(403);
+  });
+
+  it('stores organization details and serves its logo only to the owning organizer', async () => {
+    const denied = await request(app).get('/api/organization').set('Authorization', `Bearer ${token}`);
+    expect(denied.status).toBe(403);
+
+    const saved = await request(app)
+      .put('/api/organization')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Eventora Test Organization', email: 'hello@example.test',
+        contactNumber: '1234567890', website: 'https://example.test',
+        address: '12 Test Street', description: 'A test organizer workspace.',
+      });
+    expect(saved.status).toBe(200);
+    expect(saved.body.data.organization.name).toBe('Eventora Test Organization');
+    expect(saved.body.data.organization).not.toHaveProperty('logoUrl');
+
+    const reloaded = await request(app).get('/api/organization').set('Authorization', `Bearer ${adminToken}`);
+    expect(reloaded.body.data.organization.website).toBe('https://example.test');
+    expect(reloaded.body.data.organization.hasLogo).toBe(false);
+
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64');
+    const uploaded = await request(app)
+      .post('/api/organization/logo')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .attach('file', png, { filename: 'logo.png', contentType: 'image/png' });
+    expect(uploaded.status).toBe(200);
+    expect(uploaded.body.data.logoUrl).toBe('/api/organization/logo');
+
+    const logo = await request(app).get('/api/organization/logo').set('Authorization', `Bearer ${adminToken}`);
+    expect(logo.status).toBe(200);
+    expect(logo.headers['content-type']).toMatch(/image\/png/);
+    expect(logo.headers['cache-control']).toMatch(/private/);
+    expect((await request(app).get('/api/organization/logo').set('Authorization', `Bearer ${token}`)).status).toBe(403);
+
+    expect((await request(app).delete('/api/organization/logo').set('Authorization', `Bearer ${adminToken}`)).status).toBe(200);
+    expect((await request(app).get('/api/organization/logo').set('Authorization', `Bearer ${adminToken}`)).status).toBe(404);
   });
 });

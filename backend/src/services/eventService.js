@@ -3,15 +3,18 @@
 const eventRepository = require('../repositories/eventRepository');
 const registrationRepository = require('../repositories/registrationRepository');
 const subscriptionRepository = require('../repositories/subscriptionRepository');
+const activityLogRepository = require('../repositories/activityLogRepository');
 const notificationService = require('./notificationService');
 const { httpError } = require('../utils/httpError');
 const { notifySafely } = require('../utils/notify');
+const { isOrganizer } = require('../utils/roles');
+const { activeSeats, availableSeats } = require('../utils/capacity');
 
 function decorate(event) {
-  const registrationCount = event.registrations.length;
+  const registrationCount = activeSeats(event.registrations);
   return {
     ...event,
-    availableCapacity: Math.max(0, event.capacity - registrationCount),
+    availableCapacity: availableSeats(event.capacity, event.registrations),
     registrationCount,
     registrations: undefined,
   };
@@ -77,7 +80,7 @@ async function list(query) {
 }
 
 async function get(id, user) {
-  const event = await eventRepository.findPublicDetail(id, user?.role !== 'ADMIN');
+  const event = await eventRepository.findPublicDetail(id, !isOrganizer(user?.role));
   if (!event) throw httpError(404, 'Event not found');
   return decorate(event);
 }
@@ -120,6 +123,20 @@ async function remove(id, organizer) {
   if (event.eventDate <= new Date() || event.status === 'CANCELLED') {
     throw httpError(409, 'Only upcoming active events can be cancelled.');
   }
+  // Empty events can be deleted outright. Once registrations or orders exist
+  // the record is cancelled instead so history is preserved and foreign keys
+  // stay valid.
+  const history = await eventRepository.countEventHistory(event.id);
+  if (history.registrations === 0 && history.orders === 0) {
+    const removed = await eventRepository.deleteOwned(event.id, organizer.id);
+    if (!removed.count) throw httpError(404, 'Event not found');
+    await activityLogRepository.create({
+      adminId: organizer.id,
+      action: 'EVENT_DELETED',
+      description: `Deleted event ${event.title}.`,
+    });
+    return { deleted: true };
+  }
   const cancelled = await eventRepository.cancelWithLog(event, organizer.id);
   if (!cancelled) throw httpError(409, 'Only upcoming active events can be cancelled.');
   const active = await registrationRepository.findForEventNotifications(event.id);
@@ -133,6 +150,7 @@ async function remove(id, organizer) {
       message: `${event.title} on ${event.eventDate.toLocaleString()} at ${event.venueName || event.location} has been cancelled.`,
     })),
   ));
+  return { deleted: false };
 }
 
 async function attendees(eventId, organizer, query = {}) {

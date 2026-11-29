@@ -7,6 +7,7 @@ const notificationService = require('./notificationService');
 const { prisma } = require('../config/prisma');
 const { httpError } = require('../utils/httpError');
 const { notifySafely } = require('../utils/notify');
+const { isParticipant } = require('../utils/roles');
 
 async function registerForEvent(eventId, participantId, registrationData = {}) {
   return prisma.$transaction(async (tx) => {
@@ -24,7 +25,14 @@ async function registerForEvent(eventId, participantId, registrationData = {}) {
     const count = await registrationRepository.countActive(tx, eventId);
     if (count >= event.capacity) throw httpError(409, 'This event has reached its capacity');
 
-    const snapshot = { ...registrationData, status: 'REGISTERED', registeredAt: new Date() };
+    // Re-registering reuses the historical row but starts a fresh lifecycle.
+    const snapshot = {
+      ...registrationData,
+      status: 'REGISTERED',
+      registeredAt: new Date(),
+      cancelledAt: null,
+      cancellationReason: null,
+    };
     const registration = await registrationRepository.save(
       tx,
       prior,
@@ -43,6 +51,9 @@ async function registerForEvent(eventId, participantId, registrationData = {}) {
 }
 
 async function create(eventId, user, input) {
+  // Defence in depth: routes already require PARTICIPANT, but the service
+  // refuses organizer/platform accounts even when called directly.
+  if (!isParticipant(user?.role)) throw httpError(403, 'Only participants can register for events');
   // Any monetized event — including legacy collectMoney events and drafts —
   // must go through checkout. Otherwise the stored price could be bypassed.
   const monetization = await prisma.event.findUnique({
@@ -100,7 +111,8 @@ async function mine(user, query = {}) {
   };
 }
 
-async function cancel(registrationId, user) {
+async function cancel(registrationId, user, reason = null) {
+  if (!isParticipant(user?.role)) throw httpError(403, 'Only participants can cancel their registrations');
   const item = await registrationRepository.findOwnedForCancellation(registrationId, user.id);
   if (!item) throw httpError(404, 'Registration not found');
   if (item.status === 'CANCELLED') throw httpError(409, 'Registration is already cancelled');
@@ -123,7 +135,12 @@ async function cancel(registrationId, user) {
     ) {
       throw httpError(409, 'Registration cancellation closes 24 hours before the event starts.');
     }
-    const cancelled = await registrationRepository.cancel(tx, item.id, user.id);
+    const cancelled = await registrationRepository.cancel(
+      tx,
+      item.id,
+      user.id,
+      reason ? String(reason).trim().slice(0, 500) : null,
+    );
     if (cancelled.count) {
       await activityLogRepository.create(
         {

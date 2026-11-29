@@ -27,7 +27,7 @@ async function mine(req, res, next) {
 
 async function cancel(req, res, next) {
   try {
-    const registration = await registrationService.cancel(req.params.registrationId, req.user);
+    const registration = await registrationService.cancel(req.params.registrationId, req.user, req.body?.cancellationReason);
     res.json({ success: true, data: { registration } });
   } catch (error) {
     next(error);

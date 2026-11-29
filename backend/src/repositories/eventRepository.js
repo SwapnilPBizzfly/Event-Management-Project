@@ -2,10 +2,19 @@
 
 const { Prisma } = require('@prisma/client');
 const { prisma } = require('../config/prisma');
+const registrationRepository = require('./registrationRepository');
+
+// Include the order quantity so capacity is always measured in seats rather
+// than registration rows (an order may reserve several seats at once).
+const activeRegistrationSelect = {
+  id: true,
+  paymentStatus: true,
+  order: { select: { quantity: true } },
+};
 
 const publicInclude = {
   organizer: { select: { name: true } },
-  registrations: { where: { status: 'REGISTERED' }, select: { id: true } },
+  registrations: { where: { status: 'REGISTERED' }, select: activeRegistrationSelect },
 };
 
 // Escape LIKE metacharacters so a search for "%" matches a literal percent
@@ -27,7 +36,14 @@ function buildPublicWhere(filters) {
   if (filters.startDate) parts.push(Prisma.sql`event_date >= ${filters.startDate}::timestamp`);
   if (filters.endDate) parts.push(Prisma.sql`event_date < ${filters.endDate}::timestamp`);
   if (filters.availableOnly) {
-    parts.push(Prisma.sql`(registration_deadline IS NULL OR registration_deadline > NOW()) AND capacity > (SELECT COUNT(*) FROM registrations r WHERE r.event_id = events.id AND r.status = 'REGISTERED')`);
+    // Same seat-based rule as the transactional registration check. Pending
+    // orders hold seats; expired/failed/refunded orders do not.
+    parts.push(Prisma.sql`(registration_deadline IS NULL OR registration_deadline > NOW()) AND capacity > (
+      SELECT COALESCE(SUM(COALESCE(o.quantity, 1)), 0)
+      FROM registrations r LEFT JOIN orders o ON o.id = r.order_id
+      WHERE r.event_id = events.id AND r.status = 'REGISTERED'
+        AND r.payment_status IN ('NOT_REQUIRED', 'PENDING', 'PAID')
+    )`);
   }
   return Prisma.join(parts, ' AND ');
 }
@@ -57,7 +73,7 @@ function findPublicDetail(id, publicOnly = true) {
     include: {
       organizer: { select: { name: true } },
       category: true,
-      registrations: { where: { status: 'REGISTERED' }, select: { id: true } },
+      registrations: { where: { status: 'REGISTERED' }, select: activeRegistrationSelect },
     },
   });
 }
@@ -80,8 +96,10 @@ function lockEvent(client, id) {
   return client.$queryRaw(Prisma.sql`SELECT id, event_date, status FROM events WHERE id = ${id}::uuid FOR UPDATE`);
 }
 
+// Capacity edits must compare against reserved seats, not row counts, or a
+// multi-seat order could overbook the event.
 function countActiveRegistrations(client, eventId) {
-  return client.registration.count({ where: { eventId, status: 'REGISTERED' } });
+  return registrationRepository.countActive(client, eventId);
 }
 
 function updateWithLock(id, organizerId, data) {
@@ -120,6 +138,15 @@ function findEventSummary(id) {
   return prisma.event.findUnique({ where: { id }, select: { title: true, organizerId: true } });
 }
 
+// Orders reference events with RESTRICT, so an event with orders can only be
+// cancelled, never hard-deleted. Registration history is retained the same way.
+function countEventHistory(eventId) {
+  return Promise.all([
+    prisma.registration.count({ where: { eventId } }),
+    prisma.order.count({ where: { eventId } }),
+  ]).then(([registrations, orders]) => ({ registrations, orders }));
+}
+
 async function cancelWithLog(event, organizerId) {
   return prisma.$transaction(async (tx) => {
     const rows = await lockEvent(tx, event.id);
@@ -132,6 +159,12 @@ async function cancelWithLog(event, organizerId) {
     });
     return true;
   });
+}
+
+// An event with no registration history can be removed outright; events that
+// already have registrations are kept as a cancelled record for history.
+function deleteOwned(id, organizerId) {
+  return prisma.event.deleteMany({ where: { id, organizerId } });
 }
 
 async function findAttendees(eventId, organizerId, filters = {}) {
@@ -153,6 +186,8 @@ async function findAttendees(eventId, organizerId, filters = {}) {
             { emailSnapshot: contains },
             { mobile: contains },
             { organization: contains },
+            { participant: { name: contains } },
+            { participant: { email: contains } },
           ],
         }
       : {}),
@@ -160,6 +195,7 @@ async function findAttendees(eventId, organizerId, filters = {}) {
   const [registrations, total, activeRegistrations] = await Promise.all([
     prisma.registration.findMany({
       where,
+      include: { participant: { select: { name: true, email: true } } },
       orderBy: { registeredAt: 'asc' },
       skip: ((filters.page || 1) - 1) * (filters.limit || 100),
       take: filters.limit || 100,
@@ -190,7 +226,7 @@ function findForOrganizerList(organizerId, filters) {
       city: filters.city ? { contains: filters.city, mode: 'insensitive' } : undefined,
       eventDate: { gte: filters.from || undefined, lte: filters.to || undefined },
     },
-    include: { registrations: { where: { status: 'REGISTERED' }, select: { id: true } } },
+    include: { registrations: { where: { status: 'REGISTERED' }, select: activeRegistrationSelect } },
     orderBy: { eventDate: 'asc' },
   });
 }
@@ -200,7 +236,7 @@ function findForDashboard(organizerId) {
     prisma.event.findMany({
       where: { organizerId },
       orderBy: { eventDate: 'asc' },
-      include: { registrations: { where: { status: 'REGISTERED' }, select: { id: true, registeredAt: true } } },
+      include: { registrations: { where: { status: 'REGISTERED' }, select: { ...activeRegistrationSelect, registeredAt: true } } },
     }),
     prisma.registration.findMany({
       where: { event: { organizerId } },
@@ -266,7 +302,9 @@ module.exports = {
   findActiveRegistrations,
   findOwnedForCancellation,
   findEventSummary,
+  countEventHistory,
   cancelWithLog,
+  deleteOwned,
   findAttendees,
   findForOrganizerList,
   findForDashboard,

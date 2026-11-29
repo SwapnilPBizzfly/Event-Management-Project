@@ -100,7 +100,7 @@ export default function OrganizerFinance() {
     <Modal open={Boolean(refundTarget)} onClose={busy ? undefined : () => setRefundTarget(null)} title="Request a refund" description={refundTarget ? `Order ${refundTarget.orderNumber} · ${money(refundTarget.total)}` : ''} size="small">
       <form className="event-form" onSubmit={submitRefund}>
         <FormField label="Reason" required><textarea required minLength="5" maxLength="500" rows="4" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Explain why this order should be refunded."/></FormField>
-        <p className="muted-copy">A platform administrator approves refunds when approval is required.</p>
+        <p className="muted-copy">Refund requests are reviewed before processing when approval is required.</p>
         <button className="btn btn-dark" disabled={busy}>{busy ? 'Submitting…' : 'Submit request'}</button>
       </form>
     </Modal>

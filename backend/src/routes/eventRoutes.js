@@ -8,10 +8,10 @@ const { uuidParam } = require('../validators/validateUuid');
 
 router.get('/', controller.list);
 router.get('/:id', optionalAuthenticate, uuidParam('id'), controller.get);
-router.post('/', authenticate, allowRoles('ADMIN'), controller.create);
-router.put('/:id', authenticate, allowRoles('ADMIN'), uuidParam('id'), controller.update);
-router.patch('/:id/cancel', authenticate, allowRoles('ADMIN'), uuidParam('id'), controller.remove);
-router.delete('/:id', authenticate, allowRoles('ADMIN'), uuidParam('id'), controller.remove);
-router.get('/:eventId/registrations', authenticate, allowRoles('ADMIN'), uuidParam('eventId'), controller.attendees);
+router.post('/', authenticate, allowRoles('ORGANIZER'), controller.create);
+router.put('/:id', authenticate, allowRoles('ORGANIZER'), uuidParam('id'), controller.update);
+router.patch('/:id/cancel', authenticate, allowRoles('ORGANIZER'), uuidParam('id'), controller.remove);
+router.delete('/:id', authenticate, allowRoles('ORGANIZER'), uuidParam('id'), controller.remove);
+router.get('/:eventId/registrations', authenticate, allowRoles('ORGANIZER'), uuidParam('eventId'), controller.attendees);
 
 module.exports = router;

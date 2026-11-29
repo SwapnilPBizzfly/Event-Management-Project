@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { api } from '../../services/api';
+import { isOrganizer } from '../../utils/roles';
 
 export default function GlobalSearch({ user, open, onOpenChange, inputRef }) {
   const navigate = useNavigate();
@@ -9,21 +10,13 @@ export default function GlobalSearch({ user, open, onOpenChange, inputRef }) {
   const field = inputRef || localRef;
   const [term, setTerm] = useState('');
   const [results, setResults] = useState({ events: [], registrations: [], history: [] });
-  const superAdmin = user?.role === 'SUPER_ADMIN';
-  const organizer = user?.role === 'ADMIN';
-  const eventPath = (id) => superAdmin ? `/admin/events` : organizer ? `/organizer/events/${id}` : `/participant/events/${id}`;
+  const organizer = isOrganizer(user?.role);
+  const eventPath = (id) => organizer ? `/organizer/events/${id}` : `/participant/events/${id}`;
   const pages = useMemo(() => {
     if (!user) return [
       { label: 'Browse events', path: '/events' },
       { label: 'Log in', path: '/login' },
       { label: 'Get started', path: '/register' },
-    ];
-    if (superAdmin) return [
-      { label: 'Platform overview', path: '/admin/dashboard' },
-      { label: 'Events', path: '/admin/events' },
-      { label: 'Payments', path: '/admin/payments' },
-      { label: 'Organizer applications', path: '/admin/organizer-applications' },
-      { label: 'Settings', path: '/admin/settings' },
     ];
     if (organizer) return [
       { label: 'Dashboard', path: '/organizer/dashboard' },
@@ -48,7 +41,7 @@ export default function GlobalSearch({ user, open, onOpenChange, inputRef }) {
       { label: 'Profile', path: '/participant/profile' },
       { label: 'Settings', path: '/participant/settings' },
     ];
-  }, [user, organizer, superAdmin]);
+  }, [user, organizer]);
   const matchingPages = pages.filter((page) => page.label.toLowerCase().includes(term.trim().toLowerCase())).slice(0, 6);
 
   useEffect(() => {

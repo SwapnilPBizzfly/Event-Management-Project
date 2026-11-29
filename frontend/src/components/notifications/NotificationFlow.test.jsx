@@ -23,7 +23,7 @@ vi.mock('../../services/notificationService', () => ({
 
 const EVENT_ID = '2f6ec622-e1e0-4bc5-adc0-747d055f1b51';
 const INBOX_ID = '5bf526ec-defb-4858-8a86-d91c1fd7514d';
-const organizer = { id: 'organizer-1', role: 'ADMIN' };
+const organizer = { id: 'organizer-1', role: 'ORGANIZER' };
 const participant = { id: 'participant-1', role: 'PARTICIPANT' };
 const eventNotice = {
   id: '587f88f0-5fc2-49b3-b8a0-1ae469928822',

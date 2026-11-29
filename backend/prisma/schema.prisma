@@ -8,9 +8,8 @@ datasource db {
 }
 
 enum Role {
-  ADMIN
+  ORGANIZER
   PARTICIPANT
-  SUPER_ADMIN
 }
 
 enum RegistrationStatus {
@@ -124,12 +123,19 @@ model User {
   isActive      Boolean        @default(true) @map("is_active")
   mobile        String?
   photoUrl      String?
+  designation   String?
+  location      String?
+  dateOfBirth   DateTime?      @db.Date @map("date_of_birth")
+  city          String?
+  state         String?
+  country       String?
   organizerStatus OrganizerApprovalStatus? @map("organizer_status")
   organizerNote   String? @map("organizer_note")
   organizerApprovedAt DateTime? @map("organizer_approved_at")
   organizerApprovedById String? @db.Uuid @map("organizer_approved_by_id")
   organizerApprovedBy User? @relation("OrganizerApproval", fields: [organizerApprovedById], references: [id], onDelete: SetNull)
   organizerApprovals User[] @relation("OrganizerApproval")
+  organization  Organization?
   preferences   UserPreference?
   notifications Notification[]
   subscription  Subscription?
@@ -217,13 +223,69 @@ model ActivityLog {
 model UserPreference {
   userId            String   @id @db.Uuid @map("user_id")
   theme             String   @default("light")
+  compactLayout     Boolean  @default(false) @map("compact_layout")
+
+  // Account + common notification preferences
+  language          String   @default("en")
+  timezone          String   @default("UTC")
+  dateFormat        String   @default("DD/MM/YYYY") @map("date_format")
+  emailNotifications Boolean @default(true) @map("email_notifications")
+  inAppNotifications Boolean  @default(true) @map("in_app_notifications")
   notifyEvents      Boolean  @default(true) @map("notify_events")
   notifyRegistrations Boolean @default(true) @map("notify_registrations")
   notifyReminders   Boolean  @default(true) @map("notify_reminders")
   notifySystem      Boolean  @default(true) @map("notify_system")
+  paymentNotifications Boolean @default(true) @map("payment_notifications")
+  securityAlerts    Boolean  @default(true) @map("security_alerts")
+  promotionalAnnouncements Boolean @default(false) @map("promotional_announcements")
+
+  // Privacy + personal data management
+  profileVisibility String   @default("PRIVATE") @map("profile_visibility")
+  communicationPreferences String? @map("communication_preferences")
+  dataProcessingConsent Boolean @default(true) @map("data_processing_consent")
+  accountClosureRequested Boolean @default(false) @map("account_closure_requested")
+  closureReason     String?  @map("closure_reason")
+
+  // Organizer-only event + finance preferences
+  defaultEventCategory String? @map("default_event_category")
+  defaultEventVisibility String @default("PUBLIC") @map("default_event_visibility")
+  registrationAutoConfirm Boolean @default(true) @map("registration_auto_confirm")
+  registrationOpen  Boolean  @default(true) @map("registration_open")
+  reminderLeadHours Int      @default(24) @map("reminder_lead_hours")
+  defaultTicketKind String   @default("STANDARD") @map("default_ticket_kind")
+  defaultTicketPrice Decimal? @db.Decimal(10, 2) @map("default_ticket_price")
+  payoutEnabled     Boolean  @default(false) @map("payout_enabled")
+  // Non-sensitive payout channel label only. No credentials are ever stored here.
+  payoutMethod      String?  @map("payout_method")
+  transactionAlerts Boolean  @default(true) @map("transaction_alerts")
+
+  // Participant-only preferences
+  preferredCategories String? @map("preferred_categories")
+  preferredLocations  String? @map("preferred_locations")
+  registrationConfirmations Boolean @default(true) @map("registration_confirmations")
+  ticketNotifications Boolean @default(true) @map("ticket_notifications")
+
   updatedAt         DateTime @updatedAt @map("updated_at")
   user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@map("user_preferences")
+}
+
+model Organization {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @unique @db.Uuid @map("user_id")
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name          String   @default("")
+  // Internal server-generated reference; served only through the private logo endpoint.
+  logoUrl       String?  @map("logo_url")
+  email         String?
+  contactNumber String?  @map("contact_number")
+  website       String?
+  address       String?
+  description   String?
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("organizations")
 }
 
 model Subscription {

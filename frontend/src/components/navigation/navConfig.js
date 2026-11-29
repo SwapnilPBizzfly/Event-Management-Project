@@ -14,13 +14,13 @@ import {
   UserRound,
   Users,
 } from 'lucide-react';
+import { isOrganizer } from '../../utils/roles';
 
 export const SIDEBAR_STORAGE_KEY = 'eventora.sidebar.collapsed';
 
 export const ROLE_LABELS = {
-  ADMIN: { label: 'Organizer', workspace: 'Organizer workspace' },
+  ORGANIZER: { label: 'Organizer', workspace: 'Organizer workspace' },
   PARTICIPANT: { label: 'Participant', workspace: 'Participant workspace' },
-  SUPER_ADMIN: { label: 'Super admin', workspace: 'Platform administration' },
 };
 
 function organizerNav() {
@@ -39,16 +39,18 @@ function organizerNav() {
         { label: 'Events', to: '/organizer/events', icon: CalendarDays, end: true },
         { label: 'Create Event', to: '/organizer/events/create', icon: CalendarPlus, end: true },
         { label: 'Participants', to: '/organizer/participants', icon: Users },
-        { label: 'Ticket types', to: '/organizer/tickets', icon: Ticket },
-        { label: 'Ticket check-in', to: '/organizer/tickets/verify', icon: QrCode },
+        { label: 'Ticket Types', to: '/organizer/tickets', icon: Ticket },
+        { label: 'Ticket Check-in', to: '/organizer/tickets/verify', icon: QrCode },
+        { label: 'Profile', to: '/organizer/profile', icon: UserRound },
         { label: 'Feedback', to: '/organizer/feedback', icon: MessageSquareText },
+        { label: 'Settings', to: '/organizer/settings', icon: Settings },
       ],
     },
     {
       id: 'finance',
       label: 'Finance',
       items: [
-        { label: 'Payments & orders', to: '/organizer/finance', icon: CreditCard, end: true },
+        { label: 'Payments & Orders', to: '/organizer/finance', icon: CreditCard, end: true },
       ],
     },
     {
@@ -91,57 +93,17 @@ function participantNav() {
   ];
 }
 
-function superAdminNav() {
-  return [
-    {
-      id: 'overview',
-      label: 'Overview',
-      items: [{ label: 'Platform overview', to: '/admin/dashboard', icon: LayoutDashboard, end: true }],
-    },
-    {
-      id: 'platform',
-      label: 'Platform',
-      items: [
-        { label: 'Users', to: '/admin/users', icon: Users },
-        { label: 'Organizers', to: '/admin/organizers', icon: Users },
-        { label: 'Organizer applications', to: '/admin/organizer-applications', icon: ClipboardList },
-        { label: 'Participants', to: '/admin/participants', icon: UserRound },
-        { label: 'Events', to: '/admin/events', icon: CalendarDays },
-        { label: 'Categories', to: '/admin/categories', icon: Ticket },
-        { label: 'Registrations', to: '/admin/registrations', icon: ClipboardList },
-      ],
-    },
-    {
-      id: 'finance',
-      label: 'Finance',
-      items: [
-        { label: 'Payments & refunds', to: '/admin/payments', icon: CreditCard, end: true },
-      ],
-    },
-    {
-      id: 'activity',
-      label: 'Activity',
-      items: [
-        { label: 'Reports & analytics', to: '/admin/reports', icon: Activity },
-      ],
-    },
-  ];
-}
-
 export function getNavigationForRole(role) {
-  if (role === 'SUPER_ADMIN') return superAdminNav();
-  if (role === 'ADMIN') return organizerNav();
+  if (isOrganizer(role)) return organizerNav();
   return participantNav();
 }
 
 export function getProfilePath(role) {
-  if (role === 'SUPER_ADMIN') return '/admin/profile';
-  return role === 'ADMIN' ? '/organizer/profile' : '/participant/profile';
+  return isOrganizer(role) ? '/organizer/profile' : '/participant/profile';
 }
 
 export function getSettingsPath(role) {
-  if (role === 'SUPER_ADMIN') return '/admin/settings';
-  return role === 'ADMIN' ? '/organizer/settings' : '/participant/settings';
+  return isOrganizer(role) ? '/organizer/settings' : '/participant/settings';
 }
 
 export function getRoleMeta(role) {

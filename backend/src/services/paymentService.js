@@ -350,9 +350,8 @@ async function applyRefundWebhook(entity, eventType, eventId) {
 async function requestRefund(requester, input) {
   const order = await orderRepository.findById(input.orderId);
   if (!order) throw httpError(404, 'Order not found');
-  const owns = requester.role === 'SUPER_ADMIN'
-    || (requester.role === 'PARTICIPANT' && order.participantId === requester.id)
-    || (requester.role === 'ADMIN' && order.event?.organizerId === requester.id);
+  const owns = (requester.role === 'PARTICIPANT' && order.participantId === requester.id)
+    || (requester.role === 'ORGANIZER' && order.event?.organizerId === requester.id);
   if (!owns) throw httpError(403, 'You do not have access to this order.');
   if (order.status !== 'PAID') throw httpError(409, 'Only paid orders can be refunded.');
   const payment = await paymentRepository.findLatestForOrder(order.id);
@@ -409,7 +408,10 @@ async function requestRefund(requester, input) {
     amount: `${order.currency} ${Number(refund.amount).toFixed(2)}`,
     reason: input.reason,
   });
-  if (!settings?.refundApprovalRequired || requester.role === 'SUPER_ADMIN') {
+  // An organizer requesting a refund for their own event is the approver, so
+  // the refund can be processed immediately. Participant requests wait for the
+  // organizer when the platform requires approval.
+  if (!settings?.refundApprovalRequired || requester.role === 'ORGANIZER') {
     return { refund: await processRefund(refund.id, requester), pendingApproval: false };
   }
   return { refund: { id: refund.id, status: 'PENDING', amount: Number(refund.amount).toFixed(2) }, pendingApproval: true };
@@ -424,6 +426,7 @@ async function processRefund(refundId, approver) {
     },
   });
   if (!refund) throw httpError(404, 'Refund not found');
+  if (refund.order?.event?.organizerId !== approver.id) throw httpError(403, 'You do not have access to this refund.');
   if (refund.status !== 'PENDING') throw httpError(409, 'This refund has already been processed.');
   if (!refund.payment.gatewayPaymentId) throw httpError(409, 'No gateway payment reference exists for this refund.');
 
@@ -524,9 +527,19 @@ async function processRefund(refundId, approver) {
 async function rejectRefund(refundId, approver) {
   const refund = await prisma.refund.findUnique({
     where: { id: refundId },
-    include: { order: { select: { participantId: true, eventId: true, orderNumber: true } } },
+    include: {
+      order: {
+        select: {
+          participantId: true,
+          eventId: true,
+          orderNumber: true,
+          event: { select: { organizerId: true } },
+        },
+      },
+    },
   });
   if (!refund) throw httpError(404, 'Refund not found');
+  if (refund.order?.event?.organizerId !== approver.id) throw httpError(403, 'You do not have access to this refund.');
   if (refund.status !== 'PENDING') throw httpError(409, 'Only pending refunds can be rejected.');
   const result = await prisma.refund.updateMany({
     where: { id: refundId, status: 'PENDING' },
@@ -579,7 +592,7 @@ async function reconcileRefunds(limit = 20) {
 
 async function listPendingRefunds(requester) {
   const where = { status: 'PENDING' };
-  if (requester.role === 'ADMIN') where.order = { event: { organizerId: requester.id } };
+  where.order = { event: { organizerId: requester.id } };
   return prisma.refund.findMany({
     where,
     include: {

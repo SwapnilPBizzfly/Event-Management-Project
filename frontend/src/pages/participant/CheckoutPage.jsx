@@ -157,6 +157,7 @@ export default function CheckoutPage() {
           errorCode: response?.error?.code,
           razorpayPaymentId: response?.error?.metadata?.payment_id,
         }).catch(() => {});
+        sessionStorage.removeItem(cartKey);
       });
       instance.open();
     });

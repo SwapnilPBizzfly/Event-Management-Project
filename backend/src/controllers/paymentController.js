@@ -132,7 +132,7 @@ async function verifyTicket(req, res, next) {
   try {
     const token = String(req.body.token || '').trim();
     if (!token) throw httpError(400, 'Scan or enter a QR token.');
-    res.json({ success: true, data: await ticketService.verifyForOrganizer(token, req.user.id, { isSuperAdmin: req.user.role === 'SUPER_ADMIN' }) });
+    res.json({ success: true, data: await ticketService.verifyForOrganizer(token, req.user.id) });
   } catch (error) { next(error); }
 }
 
@@ -185,47 +185,6 @@ async function organizerPayments(req, res, next) {
   } catch (error) { next(error); }
 }
 
-async function adminAnalytics(req, res, next) {
-  return handle(() => paymentService.analytics({}), res, next);
-}
-
-async function adminPayments(req, res, next) {
-  try {
-    const query = paymentListQuerySchema.parse(req.query);
-    const payments = await paymentRepository.listAll(query);
-    res.json({ success: true, data: { payments } });
-  } catch (error) { next(error); }
-}
-
-function csvCell(value) {
-  const text = value == null ? '' : String(value);
-  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-}
-
-async function adminPaymentsExport(req, res, next) {
-  try {
-    const query = paymentListQuerySchema.parse(req.query);
-    const payments = await paymentRepository.exportAll(query);
-    const rows = [['Date', 'Transaction ID', 'Order', 'Event', 'Participant', 'Email', 'Amount', 'Currency', 'Method', 'Status']];
-    for (const payment of payments) {
-      rows.push([
-        payment.createdAt?.toISOString?.() || payment.createdAt,
-        payment.gatewayPaymentId,
-        payment.order?.orderNumber,
-        payment.order?.event?.title,
-        payment.order?.participant?.name,
-        payment.order?.participant?.email,
-        Number(payment.amount).toFixed(2),
-        payment.currency,
-        payment.method,
-        payment.status,
-      ]);
-    }
-    const csv = `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}`;
-    res.type('text/csv').set('Content-Disposition', 'attachment; filename="eventora-payments.csv"').send(csv);
-  } catch (error) { next(error); }
-}
-
 async function webhook(req, res, next) {
   try {
     const data = await paymentService.processWebhook(req.body, req.headers['x-razorpay-signature']);
@@ -255,8 +214,5 @@ module.exports = {
   organizerAnalytics,
   organizerOrders,
   organizerPayments,
-  adminAnalytics,
-  adminPayments,
-  adminPaymentsExport,
   webhook,
 };

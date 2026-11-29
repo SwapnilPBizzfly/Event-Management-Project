@@ -1,6 +1,6 @@
 ﻿# Eventora - Smart Event Management Platform
 
-Eventora is a responsive event discovery, ticketing and registration platform with separate, layered frontend and backend workspaces. Participants can browse events, choose free or paid ticket categories, check out through Razorpay, download signed QR tickets and receipts, manage cancellations and refunds, and receive notifications. Organizers can publish events, manage ticket pricing and capacity, verify tickets at the door, review finance dashboards, and request refunds. A super admin approves organizer applications and events, processes refunds, and oversees platform activity.
+Eventora is a responsive event discovery, ticketing and registration platform with separate, layered frontend and backend workspaces. Participants can browse events, choose free or paid ticket categories, check out through Razorpay, download signed QR tickets and receipts, manage cancellations and refunds, and receive notifications. Organizers can publish events, manage ticket pricing and capacity, verify tickets at the door, review finance dashboards, and process refunds for their own events. The platform has exactly two roles: organizer and participant.
 
 ## Stack
 
@@ -98,7 +98,6 @@ The project-root `.env` is the canonical local development file. Backend code lo
 | `CLIENT_URL` | Backend | Frontend origin allowed by CORS, normally `http://127.0.0.1:5174` |
 | `VITE_API_URL` | Frontend | Browser-facing API base URL, normally `http://localhost:8080/api` |
 | `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Seed scripts | Organizer identity for local seeding |
-| `SUPER_ADMIN_NAME`, `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` | Seed script | Platform administrator used for `/admin/*`, approvals and refund processing |
 | `RAZORPAY_KEY_ID` | Backend/client via API | Public test/live key ID returned by `/api/payments/config` |
 | `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Backend only | Server-side Razorpay secret and webhook HMAC secret; never exposed to the browser |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | Backend email worker | Optional SMTP delivery for the durable email outbox |
@@ -118,9 +117,9 @@ Only `VITE_API_URL` and the Razorpay key ID (returned by the authenticated `/api
 2. Create an `ACTIVE` ticket category for an event before testing registration. Any monetized event — ticket catalog, `collectMoney`, or `amountPerPerson` — must use `/checkout/:eventId`; the legacy direct-registration route intentionally returns `409` so a paid seat cannot be confirmed without gateway verification. Free ticket categories can be confirmed in the same checkout transaction and issue signed QR tickets.
 3. In the Razorpay dashboard, set the webhook URL to a publicly reachable HTTPS endpoint ending in `/api/payments/webhook` (for local testing, forward port `8080` through a tunnel). Use the exact same webhook secret as `RAZORPAY_WEBHOOK_SECRET` and subscribe to `payment.captured`, `payment.failed`, `order.paid`, `refund.processed` and `refund.failed`. The route consumes the raw request body, verifies the HMAC with a timing-safe comparison, and deduplicates using a digest of the signed body (not the unsigned event-ID header). Unhandled events are marked `IGNORED` so a later retry can still be claimed; failed attempts are retryable.
 4. Run a paid checkout with a Razorpay test card. Confirmation only happens after `/api/payments/verify` validates the checkout signature and the fulfillment transaction re-reads the captured payment, amount, currency and status from Razorpay. Check `/api/payments/orders`, `/api/payments/tickets`, the signed QR/PDF endpoints, organizer ticket verification, and the receipt/tax invoice before calling the flow healthy.
-5. Refund tests depend on `refundApprovalRequired` in platform settings. Organizers request a refund; if approval is required, a super admin processes it from `/admin/payments`. The gateway refund is issued server-side and provider webhooks update the final state.
+5. Refund tests depend on `refundApprovalRequired` in platform settings. Participants request a refund; if approval is required, the organizer of that event reviews and processes it from the organizer finance view. Organizer-issued refunds process immediately. The gateway refund is issued server-side and provider webhooks update the final state.
 6. SMTP is optional. Configure `SMTP_*` and `MAIL_FROM` for a sandbox such as Mailtrap; `SMTP_SECURE=false` with port `587` means STARTTLS, while `true` is typically port `465`. Without SMTP settings, messages stay in the durable `email_outbox` and in-app notifications are still written. The API starts the outbox/payment-expiry worker on boot and runs it every 60 seconds.
-7. Set the `SUPER_ADMIN_*` variables before `npm run db:seed`, then log in and approve organizer applications at `/admin/organizer-applications`. Seeded passwords must be at least 12 characters.
+7. Organizer signup is self-service and active immediately. The `ADMIN_*` variables only seed the first organizer account; seeded passwords must be at least 12 characters.
 
 ## Database setup
 
@@ -140,7 +139,7 @@ npm run prisma:generate
 npm run prisma:deploy
 ```
 
-To provision the organizer, optional super admin, and sample upcoming events, set the `ADMIN_*` variables in `.env` (`ADMIN_PASSWORD` must be at least 12 characters) and, if you need the admin console, the three `SUPER_ADMIN_*` variables as well, then run:
+To provision the organizer and sample upcoming events, set the `ADMIN_*` variables in `.env` (`ADMIN_PASSWORD` must be at least 12 characters), then run:
 
 ```powershell
 npm run db:seed
@@ -286,17 +285,16 @@ All endpoints return JSON shaped as `{ success, data?, message? }`.
 | POST | `/api/payments/verify` | Participant | Verify checkout HMAC, re-read the captured payment, then fulfill |
 | POST | `/api/payments/:orderId/failure`, `/api/payments/:orderId/cancel` | Participant | Own-order failure/cancellation with seat release |
 | GET | `/api/payments/tickets`, `/api/payments/documents` | Participant | Signed QR tickets and receipts/tax invoices |
-| POST | `/api/payments/refunds` | Participant / Organizer / Super admin | Request a refund for an owned paid order |
-| GET | `/api/payments/refunds/pending` | Organizer / Super admin | Scoped pending refund queue |
-| POST | `/api/payments/refunds/:id/process`, `/api/payments/refunds/:id/reject` | Super admin | Approve once through the gateway, or reject |
+| POST | `/api/payments/refunds` | Participant / Organizer | Request a refund for an owned paid order |
+| GET | `/api/payments/refunds/pending` | Organizer | Pending refund queue scoped to the organizer's events |
+| POST | `/api/payments/refunds/:id/process`, `/api/payments/refunds/:id/reject` | Organizer | Approve once through the gateway, or reject, for an owned event |
 | GET | `/api/payments/organizer/analytics`, `/api/payments/organizer/orders`, `/api/payments/organizer/payments` | Organizer | Scoped finance views |
-| POST | `/api/payments/tickets/verify` | Organizer / Super admin | Check in a signed QR ticket |
-| GET | `/api/payments/admin/analytics`, `/api/payments/admin/payments`, `/api/payments/admin/payments/export` | Super admin | Platform-wide reporting and CSV export |
+| POST | `/api/payments/tickets/verify` | Organizer | Check in a signed QR ticket owned by the organizer |
 | POST | `/api/payments/webhook` | Public, HMAC-signed | Razorpay webhook with signature verification and idempotency |
 
 Public event details include approved, published, and completed events, including past events. Cancelled and unpublished events stay private to their organizer. All list endpoints that can grow return a named list (`events`, `registrations`, `activities`, or `notifications`) plus `pagination`, with bounded `page`/`limit` values. Validation failures return `{ success: false, errors: [{ path, message }] }`, which the frontend maps to individual fields.
 
-`SUPER_ADMIN` login is enabled, `/api/admin` is mounted for platform management, and `/admin/*` uses `AdminLayout` with a super-admin-only route guard. Organizer signup creates an inactive `ADMIN` with `organizerStatus: PENDING`; a super admin approves or rejects the application before that account can log in. The earlier legacy admin module was folded into this active layered implementation rather than kept as a second auth path.
+The platform has exactly two roles: `ORGANIZER` and `PARTICIPANT`. Organizer signup creates an active `ORGANIZER` account that can publish events immediately; there is no separate platform administrator, approval console, or `/admin/*` route. Participant and organizer authorization are enforced at every state-changing API boundary.
 
 ## Data and concurrency
 
@@ -333,4 +331,4 @@ The production build succeeds with route-level code splitting (dashboards, forms
 
 ## Scope notes
 
-`/admin/*` and `/api/admin/*` are active and restricted to `SUPER_ADMIN`; organizer signup creates a pending account that requires approval before login. There is still no forgot-password flow, so that behavior was not invented. The unwired legacy components in `PlatformPages.jsx` and `AccountPages.jsx` are preserved for data compatibility; active routes use the newer pages, so the one remaining `window.confirm` lives only in that dead `Dashboard` export. Pixel-perfect comparison against an external screenshot is a manual review step. Long backend downtime beyond the reminder window is not replayed, because reminders are keyed to a 24-hour look-ahead rather than a durable outbox. Live Razorpay checkout, webhook and refund verification remains intentionally outstanding until sandbox keys and a public HTTPS webhook URL are supplied; no fake success path was added.
+There are only two roles (`ORGANIZER` and `PARTICIPANT`); organizer signup is active immediately and there is no `/admin/*` or `/api/admin/*` surface. There is still no forgot-password flow, so that behavior was not invented. The unwired legacy components in `PlatformPages.jsx` and `AccountPages.jsx` are preserved for data compatibility; active routes use the newer pages, so the one remaining `window.confirm` lives only in that dead `Dashboard` export. Pixel-perfect comparison against an external screenshot is a manual review step. Long backend downtime beyond the reminder window is not replayed, because reminders are keyed to a 24-hour look-ahead rather than a durable outbox. Live Razorpay checkout, webhook and refund verification remains intentionally outstanding until sandbox keys and a public HTTPS webhook URL are supplied; no fake success path was added.

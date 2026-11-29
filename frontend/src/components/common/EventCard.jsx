@@ -1,10 +1,11 @@
 import { ArrowRight, CalendarDays, MapPin, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
+import { isOrganizer } from '../../utils/roles';
 
 export default function EventCard({ event }) {
   const { user } = useAuth();
-  const detailsPath = user?.role === 'ADMIN' ? `/organizer/events/${event.id}` : user?.role === 'PARTICIPANT' ? `/participant/events/${event.id}` : `/events/${event.id}`;
+  const detailsPath = isOrganizer(user?.role) ? `/organizer/events/${event.id}` : user?.role === 'PARTICIPANT' ? `/participant/events/${event.id}` : `/events/${event.id}`;
   return (
     <article className="event-card">
       <div className="card-art">

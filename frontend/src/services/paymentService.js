@@ -57,9 +57,6 @@ export const paymentService = {
   organizerAnalytics: () => data(api.get('/payments/organizer/analytics')),
   organizerOrders: (params = {}) => data(api.get('/payments/organizer/orders', { params })),
   organizerPayments: (params = {}) => data(api.get('/payments/organizer/payments', { params })),
-  adminAnalytics: () => data(api.get('/payments/admin/analytics')),
-  adminPayments: (params = {}) => data(api.get('/payments/admin/payments', { params })),
-  adminPaymentsExport: (params = {}) => protectedBlob(`/payments/admin/payments/export?${new URLSearchParams(params).toString()}`),
 };
 
 // Browser-safe Razorpay checkout loader. Card data is entered inside the

@@ -199,7 +199,6 @@
   --gather-navy: var(--text-primary);
   --gather-lavender: var(--gold-300);
 
-  /* Admin console aliases keep route-loaded admin.css theme-aware. */
   --admin-ink: var(--text-primary);
   --admin-muted: var(--text-muted);
   --admin-line: var(--border);
@@ -212,36 +211,36 @@
   color-scheme: dark;
 
   /* Elevated warm charcoals — never pure black. */
-  --bg-app: #171512;
+  --bg-app: #171410;
   --bg-sidebar: #211d17;
-  --bg-header: #282219;
-  --bg-card: #30291f;
-  --bg-card-secondary: #3a3022;
+  --bg-header: #292319;
+  --bg-card: #332b20;
+  --bg-card-secondary: #3b3225;
   --bg-input: #2a241b;
   --bg-subtle: #211d17;
-  --bg-hover: #3a3022;
+  --bg-hover: #3b3225;
   --bg-active: #43361f;
   --bg-overlay: rgba(10, 8, 5, 0.7);
   --bg-scrim: rgba(10, 8, 5, 0.55);
 
-  --text-primary: #fff9e9;
-  --text-secondary: #d6c9ae;
-  --text-muted: #c2b49a;
+  --text-primary: #ffffff;
+  --text-secondary: #d0c3a9;
+  --text-muted: #b8a98d;
   --text-inverse: #292016;
-  --text-link: var(--gold-400);
+  --text-link: #ffb800;
 
-  --border-subtle: #3b3225;
-  --border: #51432d;
-  --border-strong: #6b5a3d;
-  --border-focus: var(--gold-400);
-  --focus-ring: rgba(245, 184, 0, 0.28);
+  --border-subtle: #3f3526;
+  --border: #4a3c28;
+  --border-strong: #6b5636;
+  --border-focus: #ffb800;
+  --focus-ring: rgba(255, 184, 0, 0.28);
 
-  --accent: var(--gold-400);
+  --accent: #ffb800;
   --accent-hover: #ffc933;
   --accent-soft: var(--bg-card-secondary);
   --accent-soft-strong: #4a3b22;
   --accent-contrast: #292016;
-  --accent-text: var(--gold-400);
+  --accent-text: #ffb800;
   --accent-secondary: var(--gold-500);
   --accent-bright: #ffd166;
 

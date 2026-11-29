@@ -76,6 +76,22 @@ async function updateProfile(req, res, next) {
   }
 }
 
+async function getProfileOverview(req, res, next) {
+  try {
+    res.json({ success: true, data: await platformService.getProfileOverview(req.user) });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function exportAccountData(req, res, next) {
+  try {
+    res.json({ success: true, data: await platformService.exportAccountData(req.user) });
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function changePassword(req, res, next) {
   try {
     await platformService.changePassword(req.user, passwordChangeSchema.parse(req.body));
@@ -140,6 +156,8 @@ module.exports = {
   unsubscribe,
   getProfile,
   updateProfile,
+  getProfileOverview,
+  exportAccountData,
   changePassword,
   getPreferences,
   updatePreferences,

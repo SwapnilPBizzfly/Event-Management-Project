@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import Brand from '../common/Brand';
@@ -8,6 +8,7 @@ import GlobalSearch from '../common/GlobalSearch';
 import ProfileDropdown from '../common/ProfileDropdown';
 import { ThemeToggle } from '../common/ui';
 import NotificationBell from '../notifications/NotificationBell';
+import { isOrganizer } from '../../utils/roles';
 
 export default function TopNavbar() {
   const { user, logout } = useAuth();
@@ -20,12 +21,10 @@ export default function TopNavbar() {
   const [themeError, setThemeError] = useState('');
   const menuRef = useRef(null);
   const triggerRef = useRef(null);
-  const firstLinkRef = useRef(null);
 
-  const superAdmin = user?.role === 'SUPER_ADMIN';
-  const organizer = user?.role === 'ADMIN';
-  const roleLabel = superAdmin ? 'Super admin' : organizer ? 'Organizer' : user?.role === 'PARTICIPANT' ? 'Participant' : user?.role || '';
-  const dashboardPath = superAdmin ? '/admin/dashboard' : organizer ? '/organizer/dashboard' : '/participant/dashboard';
+  const organizer = isOrganizer(user?.role);
+  const roleLabel = organizer ? 'Organizer' : 'Participant';
+  const dashboardPath = organizer ? '/organizer/dashboard' : '/participant/dashboard';
 
   useEffect(() => {
     setSearchOpen(false);
@@ -35,7 +34,6 @@ export default function TopNavbar() {
 
   useEffect(() => {
     if (!mobileOpen) return undefined;
-    firstLinkRef.current?.focus();
     const onKeyDown = (event) => {
       if (event.key === 'Escape') {
         setMobileOpen(false);
@@ -81,8 +79,8 @@ export default function TopNavbar() {
       {mobileOpen ? <X/> : <Menu/>}
     </button>
     <nav ref={menuRef} id="auth-mobile-menu" className={`nav-links nav-links-authenticated ${mobileOpen ? 'open' : ''}`}>
-      <NavLink ref={firstLinkRef} to={dashboardPath} end onClick={() => setMobileOpen(false)}>Dashboard</NavLink>
-      <NavLink to={superAdmin ? '/admin/events' : organizer ? '/organizer/events' : '/participant/events'} onClick={() => setMobileOpen(false)}>Events</NavLink>
+      {/* Page navigation lives in the role-specific sidebar; the shared top bar
+          keeps only global utilities (search, alerts, theme, account). */}
       <NotificationBell user={user} onOpen={() => { setSearchOpen(false); setProfileOpen(false); }}/>
       <ThemeToggle theme={theme} onToggle={changeTheme} disabled={saving}/>
       <ProfileDropdown user={user} roleLabel={roleLabel} open={profileOpen} onOpenChange={setProfileOpen} onSignOut={signOut}/>

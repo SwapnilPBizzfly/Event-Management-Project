@@ -14,7 +14,17 @@ const publicFields = {
 
 // The stored file reference is internal. Profile responses expose only the
 // boolean `hasPhoto`, while the authenticated photo endpoint serves the bytes.
-const profileFields = { ...publicFields, photoUrl: true };
+const profileFields = {
+  ...publicFields,
+  photoUrl: true,
+  designation: true,
+  location: true,
+  dateOfBirth: true,
+  city: true,
+  state: true,
+  country: true,
+  organizerStatus: true,
+};
 
 function findByEmail(email, client = prisma) {
   return client.user.findUnique({ where: { email } });
@@ -56,7 +66,7 @@ function updatePublic(id, data, client = prisma) {
 }
 
 function findActiveOrganizer(client = prisma) {
-  return client.user.findFirst({ where: { role: 'ADMIN', isActive: true }, select: { id: true } });
+  return client.user.findFirst({ where: { role: 'ORGANIZER', isActive: true }, select: { id: true } });
 }
 
 module.exports = {

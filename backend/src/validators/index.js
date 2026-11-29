@@ -26,6 +26,11 @@ const optionalDate = (label) => z.preprocess(
   z.string().refine((value) => !Number.isNaN(new Date(value).getTime()), `${label} must be a valid date.`).optional(),
 );
 
+const optionalNullableText = (max, label) => z.preprocess(
+  (value) => (value === '' || value == null ? null : value),
+  z.string().trim().max(max, `${label} must be ${max} characters or fewer.`).nullable().optional(),
+);
+
 const pagination = (max = 100, defaultLimit = 100) => ({
   page: z.coerce.number().int('Page must be a whole number.').min(1, 'Page must be positive.').default(1),
   limit: z.coerce.number().int('Limit must be a whole number.').min(1, 'Limit must be positive.').max(max, `Limit must be at most ${max}.`).default(defaultLimit),
@@ -229,6 +234,20 @@ const profileUpdateSchema = z.object({
     z.string().trim().regex(/^\+?[\d\s()-]{1,30}$/, 'Enter a valid phone number.').nullable().optional(),
   ),
   country: countryCode,
+  // Organizer fields. The service rejects these for participants.
+  designation: optionalNullableText(120, 'Designation'),
+  location: optionalNullableText(160, 'Location'),
+  // Participant fields. The service rejects these for organizers.
+  dateOfBirth: z.preprocess(
+    (value) => (value === '' || value == null ? null : value),
+    z.string().refine((value) => {
+      const parsed = new Date(value);
+      return !Number.isNaN(parsed.getTime()) && parsed.getTime() <= Date.now();
+    }, 'Date of birth must be a valid date in the past.').nullable().optional(),
+  ),
+  city: optionalNullableText(120, 'City'),
+  state: optionalNullableText(120, 'State'),
+  countryName: optionalNullableText(80, 'Country'),
 }).passthrough().superRefine((value, ctx) => {
   const issue = mobileIssue(value.mobile, value.country, { required: false });
   if (issue) ctx.addIssue({ code: 'custom', path: ['mobile'], message: issue });
@@ -254,11 +273,69 @@ const feedbackSchema = z.object({
 }).passthrough();
 
 const preferencesSchema = z.object({
-  theme: z.enum(['light', 'dark'], { error: 'Theme must be light or dark.' }).optional(),
+  // Appearance
+  theme: z.enum(['light', 'dark', 'system'], { error: 'Theme must be light, dark or system.' }).optional(),
+  compactLayout: booleanValue.optional(),
+  // Account
+  language: z.string().trim().min(2, 'Choose a language.').max(10, 'Language code is too long.').regex(/^[a-z]{2}(-[A-Z]{2})?$/, 'Use a language code such as en or en-US.').optional(),
+  timezone: z.string().trim().min(1, 'Choose a timezone.').max(64, 'Timezone is too long.').optional(),
+  dateFormat: z.enum(['DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD', 'D MMM YYYY']).optional(),
+  // Common notifications
+  emailNotifications: booleanValue.optional(),
+  inAppNotifications: booleanValue.optional(),
   notifyEvents: booleanValue.optional(),
   notifyRegistrations: booleanValue.optional(),
   notifyReminders: booleanValue.optional(),
   notifySystem: booleanValue.optional(),
+  paymentNotifications: booleanValue.optional(),
+  securityAlerts: booleanValue.optional(),
+  promotionalAnnouncements: booleanValue.optional(),
+  // Privacy + data
+  profileVisibility: z.enum(['PUBLIC', 'PRIVATE']).optional(),
+  communicationPreferences: optionalNullableText(1000, 'Communication preferences'),
+  dataProcessingConsent: booleanValue.optional(),
+  accountClosureRequested: booleanValue.optional(),
+  closureReason: optionalNullableText(500, 'Closure reason'),
+  // Organizer-only
+  defaultEventCategory: optionalNullableText(100, 'Default event category'),
+  defaultEventVisibility: z.enum(['PUBLIC', 'PRIVATE']).optional(),
+  registrationAutoConfirm: booleanValue.optional(),
+  registrationOpen: booleanValue.optional(),
+  reminderLeadHours: z.coerce.number().int('Reminder lead time must be a whole number.').min(1, 'Choose at least 1 hour.').max(168, 'Choose at most 168 hours.').optional(),
+  defaultTicketKind: z.enum(['FREE', 'STANDARD', 'PREMIUM', 'VIP']).optional(),
+  defaultTicketPrice: z.preprocess(
+    (value) => (value === '' || value == null ? null : value),
+    z.coerce.number().min(0, 'Price cannot be negative.').max(1000000, 'Price is too large.').nullable().optional(),
+  ),
+  payoutEnabled: booleanValue.optional(),
+  payoutMethod: z.preprocess(
+    (value) => (value === '' || value == null ? null : value),
+    z.enum(['NONE', 'BANK', 'UPI']).nullable().optional(),
+  ),
+  transactionAlerts: booleanValue.optional(),
+  // Participant-only
+  preferredCategories: optionalNullableText(1000, 'Preferred categories'),
+  preferredLocations: optionalNullableText(1000, 'Preferred locations'),
+  registrationConfirmations: booleanValue.optional(),
+  ticketNotifications: booleanValue.optional(),
+}).passthrough();
+
+const organizationUpdateSchema = z.object({
+  name: z.string({ error: 'Organization name is required.' }).trim().min(2, 'Enter the organization name.').max(160, 'Organization name is too long.'),
+  email: z.preprocess(
+    (value) => (value === '' || value == null ? null : value),
+    z.string().trim().email('Enter a valid organization email.').max(254, 'Email address is too long.').nullable().optional(),
+  ),
+  contactNumber: z.preprocess(
+    (value) => (value === '' || value == null ? null : value),
+    z.string().trim().regex(/^\+?[\d\s()-]{1,30}$/, 'Enter a valid contact number.').nullable().optional(),
+  ),
+  website: z.preprocess(
+    (value) => (value === '' || value == null ? null : value),
+    z.string().trim().max(200, 'Website is too long.').regex(/^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i, 'Enter a valid website address.').nullable().optional(),
+  ),
+  address: optionalNullableText(500, 'Organization address'),
+  description: optionalNullableText(2000, 'Organization description'),
 }).passthrough();
 
 const bulkIdsSchema = z.object({
@@ -388,6 +465,7 @@ module.exports = {
   passwordChangeSchema,
   feedbackSchema,
   preferencesSchema,
+  organizationUpdateSchema,
   bulkIdsSchema,
   attendanceParamsSchema,
   attendanceBodySchema,
