@@ -7,7 +7,10 @@ const {
   FRONTEND_PORT,
   assertProjectDirectory,
   backendPort,
+  inspectPorts,
   verifyPorts,
+  findProjectProcesses,
+  stopProjectProcesses,
 } = require('./project-root');
 
 assertProjectDirectory();
@@ -19,6 +22,13 @@ const extraArgs = process.argv.slice(3);
 const localPath = (relative) => path.join(PROJECT_ROOT, 'node_modules', relative);
 const projectPath = (relative) => path.join(PROJECT_ROOT, relative);
 const quote = (value) => `"${String(value)}"`;
+
+function runningNotice(report) {
+  return report
+    .filter((target) => !target.available && target.listener?.projectOwned)
+    .map((target) => `  ${target.label}: PID ${target.listener.pid}`)
+    .join('\n');
+}
 
 function run(label, executable, args) {
   const child = spawn(executable, args, {
@@ -55,8 +65,24 @@ const viteConfig = projectPath('frontend/vite.config.js');
 
 const commands = {
   async dev() {
-    await verifyPorts({ backend: true, client: true });
+    const report = await verifyPorts({ backend: true, client: true, allowProjectOwned: true });
+    const needsBackend = report.find((target) => target.name === 'backend').available;
+    const needsClient = report.find((target) => target.name === 'client').available;
+
+    if (!needsBackend && !needsClient) {
+      console.log('Development stack is already running. No duplicate processes were started.');
+      console.log(runningNotice(report));
+      console.log('Use `npm run dev:restart` to stop it and start a fresh stack.');
+      return undefined;
+    }
+
     const launcher = projectPath('scripts/run.js');
+    if (!needsBackend || !needsClient) {
+      const label = needsBackend ? 'server' : 'client';
+      console.log(`Reusing the existing ${needsBackend ? 'client' : 'backend'}; starting only ${label}.`);
+      return run(label, NODE, [launcher, label, ...extraArgs]);
+    }
+
     const serverCommand = `${quote(NODE)} ${quote(launcher)} server`;
     const clientCommand = `${quote(NODE)} ${quote(launcher)} client`;
     return run(
@@ -74,7 +100,12 @@ const commands = {
     );
   },
   async server() {
-    await verifyPorts({ backend: true, client: false });
+    const report = await verifyPorts({ backend: true, client: false, allowProjectOwned: true });
+    const backend = report.find((target) => target.name === 'backend');
+    if (!backend.available) {
+      console.log(`Backend already running on port ${backend.port} (PID ${backend.listener.pid}). No duplicate process was started.`);
+      return undefined;
+    }
     return run('server', NODE, [
       localPath('nodemon/bin/nodemon.js'),
       '--config', projectPath('nodemon.json'),
@@ -83,7 +114,12 @@ const commands = {
     ]);
   },
   async client() {
-    await verifyPorts({ backend: false, client: true });
+    const report = await verifyPorts({ backend: false, client: true, allowProjectOwned: true });
+    const client = report.find((target) => target.name === 'client');
+    if (!client.available) {
+      console.log(`Frontend already running on port ${client.port} (PID ${client.listener.pid}). No duplicate process was started.`);
+      return undefined;
+    }
     return run('client', NODE, [
       localPath('vite/bin/vite.js'),
       '--config', viteConfig,
@@ -113,8 +149,43 @@ const commands = {
     ]);
   },
   async start() {
-    await verifyPorts({ backend: true, client: false });
+    const report = await verifyPorts({ backend: true, client: false, allowProjectOwned: true });
+    const backend = report.find((target) => target.name === 'backend');
+    if (!backend.available) {
+      console.log(`Backend already running on port ${backend.port} (PID ${backend.listener.pid}). No duplicate process was started.`);
+      return undefined;
+    }
     return run('start', NODE, [projectPath('backend/src/server.js'), ...extraArgs]);
+  },
+  async status() {
+    const report = await inspectPorts({ backend: true, client: true });
+    console.log('Development port status:');
+    for (const target of report) {
+      const state = target.available
+        ? 'available'
+        : `in use by PID ${target.listener?.pid ?? 'unknown'} `
+          + `(${target.listener?.projectOwned ? 'this project' : 'another process'})`;
+      console.log(`  ${target.label}: ${state}`);
+    }
+    const processes = await findProjectProcesses();
+    console.log(`Project development processes: ${processes.length}`);
+    for (const item of processes) console.log(`  PID ${item.pid}: ${item.commandLine}`);
+    return undefined;
+  },
+  async stop() {
+    const result = await stopProjectProcesses();
+    if (result.remaining.length) {
+      console.error(`Could not stop PIDs: ${result.remaining.map((item) => item.pid).join(', ')}`);
+      process.exitCode = 1;
+    } else {
+      console.log(`Stopped ${result.stopped} project development process(es).`);
+    }
+    return undefined;
+  },
+  async restart() {
+    await commands.stop();
+    if (process.exitCode) return undefined;
+    return commands.dev();
   },
   async test() {
     return run('test', NODE, [

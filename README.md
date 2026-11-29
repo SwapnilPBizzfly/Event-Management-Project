@@ -170,6 +170,9 @@ npm run dev
 | `npm run dev` | Start backend with nodemon and frontend with Vite using `concurrently` |
 | `npm run server` | Start only the backend with nodemon |
 | `npm run client` | Start only Vite on port `5174` |
+| `npm run dev:status` | Show which development processes and ports are in use |
+| `npm run dev:stop` | Stop only this project's development processes, leaving unrelated processes alone |
+| `npm run dev:restart` | Stop this project's development processes and start a fresh `dev` stack |
 | `npm run build` | Build the production frontend into `dist/` |
 | `npm run preview` | Preview the production frontend build on port `5174` |
 | `npm run start` | Start the backend API without nodemon |
@@ -319,13 +322,13 @@ The production build succeeds with route-level code splitting (dashboards, forms
 
 ## Troubleshooting
 
-- **`Port 5174 is already in use` / `Port 8080 is already in use`**: another process owns the port. Identify it before stopping anything, or change `PORT` in `.env`.
+- **`Port 5174 is already in use` / `Port 8080 is already in use`**: the launcher identifies the owner. If it belongs to this project, `dev`, `server`, `start` and `client` reuse it instead of failing; run `npm run dev:status` to see the PIDs, or `npm run dev:restart` to stop them and start a fresh stack. If an unrelated process owns the port, inspect it before stopping anything, or change `PORT` in `.env`.
 - **`Development commands must be launched inside the Eventora project`**: `cd` into the project root, `backend/`, or `frontend/` and retry.
 - **`DATABASE_URL and a JWT_SECRET of at least 32 characters are required`**: check the root `.env` (or an optional `backend/.env` override).
 - **`Database connection failed`**: PostgreSQL is not running, `DATABASE_URL` is wrong, or migrations have not been applied. Run `npm run prisma:deploy`.
 - **`Internal server error` in the browser**: check that `VITE_API_URL` points to the API base URL including `/api`.
 - **Missing Tailwind styles after a config change**: confirm `frontend/tailwind.config.js` points at `frontend/index.html` and `frontend/src/**/*.{js,jsx}`.
-- **Stale processes after a forced terminal close**: check listeners on `5174` and `8080` and terminate only identified project processes.
+- **Stale processes after a forced terminal close**: run `npm run dev:stop` (or `npm run dev:restart`), which terminates only this project's development processes and leaves unrelated processes untouched.
 - **`EBUSY` from Vite on a Windows/OneDrive checkout**: a cloud-sync lock briefly held a watched CSS file. Restart the dev stack; if it recurs, pause syncing for `frontend/src` or move the checkout outside OneDrive.
 
 ## Scope notes

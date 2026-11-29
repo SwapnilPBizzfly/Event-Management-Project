@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "node ../scripts/run.js server",
     "start": "node ../scripts/run.js start",
+    "dev:status": "node ../scripts/run.js status",
+    "dev:stop": "node ../scripts/run.js stop",
+    "dev:restart": "node ../scripts/run.js restart",
     "test": "node ../scripts/run.js test backend/tests",
     "prisma:generate": "node ../scripts/run.js prisma:generate",
     "prisma:migrate": "node ../scripts/run.js prisma:migrate",

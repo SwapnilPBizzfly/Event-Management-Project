@@ -14,6 +14,7 @@ export default defineConfig({
     include: [
       'backend/tests/**/*.test.{js,jsx}',
       'frontend/src/**/*.test.{js,jsx}',
+      'scripts/**/*.test.js',
     ],
   },
 });
