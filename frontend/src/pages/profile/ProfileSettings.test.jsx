@@ -1,15 +1,14 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from '../../context/AuthContext';
 import { ThemeProvider } from '../../context/ThemeContext';
 import { ToastProvider } from '../../context/ToastContext';
-import OrganizerProfile from './OrganizerProfile';
 import ParticipantProfile from './ParticipantProfile';
+import OrganizerProfile from './OrganizerProfile';
 import OrganizerSettings from '../settings/OrganizerSettings';
-import ParticipantSettings from '../settings/ParticipantSettings';
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
@@ -66,6 +65,8 @@ function renderWithProviders(ui, user) {
   );
 }
 
+afterEach(() => cleanup());
+
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
@@ -79,6 +80,7 @@ beforeEach(() => {
     if (url === '/organization') return Promise.resolve({ data: { data: { organization: { ...organizationDetails, ...body } } } });
     return Promise.resolve({ data: { data: { ...preferences, ...body } } });
   });
+  mocks.post.mockResolvedValue({ data: { data: { photoUrl: '/api/profile/photo', version: 1 } } });
 });
 
 describe('role-specific profile pages', () => {
@@ -109,6 +111,25 @@ describe('role-specific profile pages', () => {
     expect(screen.queryByLabelText(/full name/i)).toBeNull();
   });
 
+  it('saves a staged profile photo and syncs the authenticated user immediately', async () => {
+    mocks.get.mockImplementation((url) => respond(url, participant));
+    const { container } = renderWithProviders(<ParticipantProfile/>, participant);
+    await screen.findByRole('heading', { name: /your profile/i });
+
+    const bytes = Uint8Array.from(
+      Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64'),
+    );
+    const file = new File([bytes], 'avatar.png', { type: 'image/png' });
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [file] } });
+    fireEvent.click(await screen.findByRole('button', { name: /save picture/i }));
+
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/profile/photo', expect.any(FormData), expect.any(Object)));
+    expect(await screen.findByText(/saved successfully/i)).toBeTruthy();
+    const stored = JSON.parse(localStorage.getItem('user'));
+    expect(stored.hasPhoto).toBe(true);
+    expect(stored.avatarVersion).toBeGreaterThan(0);
+  });
+
   it('shows participant-only fields and blocks invalid profile input locally', async () => {
     mocks.get.mockImplementation((url) => respond(url, participant));
     renderWithProviders(<ParticipantProfile/>, participant);
@@ -130,57 +151,8 @@ describe('role-specific profile pages', () => {
 });
 
 describe('role-specific settings pages', () => {
-  it('shows participant-only sections and persists notification changes', async () => {
-    renderWithProviders(<ParticipantSettings/>, participant);
-
-    const sections = await screen.findAllByRole('button', { name: /registration preferences/i });
-    expect(sections.length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: /payment & finance/i })).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: /^notifications$/i }));
-    const toggle = await screen.findByRole('switch', { name: /email notifications/i });
-    fireEvent.click(toggle);
-    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
-    await waitFor(() => expect(mocks.put).toHaveBeenCalledWith('/settings/preferences', { emailNotifications: false }));
-  });
-
-  it('persists appearance and privacy choices and applies compact layout immediately', async () => {
-    renderWithProviders(<ParticipantSettings/>, participant);
-
-    fireEvent.click(await screen.findByRole('button', { name: /^appearance$/i }));
-    fireEvent.click(await screen.findByRole('button', { name: /system default/i }));
-    fireEvent.click(screen.getByRole('switch', { name: /compact layout/i }));
-    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
-    await waitFor(() => expect(mocks.put).toHaveBeenCalledWith('/settings/preferences', {
-      theme: 'system', compactLayout: true,
-    }));
-    expect(document.documentElement.classList.contains('compact-layout')).toBe(true);
-
-    fireEvent.click(screen.getByRole('button', { name: /privacy & data/i }));
-    const visibility = await screen.findByLabelText(/profile visibility/i);
-    fireEvent.change(visibility, { target: { value: 'PUBLIC' } });
-    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
-    await waitFor(() => expect(mocks.put).toHaveBeenCalledWith('/settings/preferences', { profileVisibility: 'PUBLIC' }));
-
-    fireEvent.click(screen.getByRole('button', { name: /download my data/i }));
-    await waitFor(() => expect(mocks.get).toHaveBeenCalledWith('/profile/export'));
-  });
-
-  it('validates and submits password changes from the security section', async () => {
-    renderWithProviders(<ParticipantSettings/>, participant);
-
-    fireEvent.click(await screen.findByRole('button', { name: /^security$/i }));
-    fireEvent.change((await screen.findAllByLabelText(/current password/i))[0], { target: { value: 'StrongPass123!' } });
-    fireEvent.change(screen.getAllByLabelText(/^new password/i)[0], { target: { value: 'AnotherPass123!' } });
-    fireEvent.change(screen.getAllByLabelText(/confirm new password/i)[0], { target: { value: 'AnotherPass123!' } });
-    fireEvent.click(screen.getByRole('button', { name: /update password/i }));
-
-    await waitFor(() => expect(mocks.put).toHaveBeenCalledWith('/profile/password', {
-      currentPassword: 'StrongPass123!', newPassword: 'AnotherPass123!',
-    }));
-    expect(mocks.put.mock.calls.some(([url]) => url === '/settings/preferences')).toBe(false);
-  });
-
+  // Participant account/settings coverage lives in ParticipantAccount.test.jsx,
+  // which exercises the unified /participant/account page and its APIs.
   it('saves organizer organization details without exposing participant sections', async () => {
     renderWithProviders(<OrganizerSettings/>, organizer);
 

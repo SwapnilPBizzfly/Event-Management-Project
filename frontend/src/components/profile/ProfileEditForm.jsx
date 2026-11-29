@@ -17,8 +17,8 @@ export function ProfileEditForm({ role, values, errors = {}, onChange, onSubmit,
       <FormField label="Full name" required error={errors.name} counter={<CharacterCounter value={values.name} max={100}/>}>
         <input value={values.name} onChange={set('name')} maxLength={100} autoComplete="name"/>
       </FormField>
-      <FormField label="Email address" hint="Email changes require verification and are not available here.">
-        <input value={values.email || ''} disabled readOnly/>
+      <FormField label="Email address" hint="Your verified email is managed by Eventora and cannot be changed here.">
+        <input value={values.email || ''} disabled readOnly autoComplete="email"/>
       </FormField>
       <PhoneInput
         label="Phone number"
@@ -53,6 +53,9 @@ export function ProfileEditForm({ role, values, errors = {}, onChange, onSubmit,
             <option value="">Select a country</option>
             {COUNTRY_NAMES.map((country) => <option key={country} value={country}>{country}</option>)}
           </select>
+        </FormField>
+        <FormField label="About you" error={errors.bio} counter={<CharacterCounter value={values.bio} max={500}/>} className="profile-form-full">
+          <textarea value={values.bio || ''} onChange={set('bio')} maxLength={500} rows={3} placeholder="A short introduction for your account"/>
         </FormField>
       </>}
     </div>

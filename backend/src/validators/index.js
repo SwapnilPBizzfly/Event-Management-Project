@@ -31,6 +31,52 @@ const optionalNullableText = (max, label) => z.preprocess(
   z.string().trim().max(max, `${label} must be ${max} characters or fewer.`).nullable().optional(),
 );
 
+const optionalUrl = (label) => z.preprocess(
+  (value) => (value === '' || value == null ? null : value),
+  z.string().trim().max(2048, `${label} must be 2048 characters or fewer.`).refine((value) => {
+    if (value == null) return true;
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, `Enter a valid ${label.toLowerCase()} starting with https://`).nullable().optional(),
+);
+
+const otpCode = z.string({ error: 'Enter the 6-digit authenticator code.' })
+  .trim()
+  .regex(/^\d{6}$/, 'Enter the 6-digit authenticator code.');
+
+const passwordConfirmation = z.object({
+  password: z.string({ error: 'Your password is required.' }).min(1, 'Your password is required.').max(200),
+});
+
+const twoFactorLoginCode = z.string({ error: 'Enter your authenticator or recovery code.' })
+  .trim()
+  .refine(
+    (value) => /^\d{6}$/.test(value) || /^[A-Z0-9]{5}-[A-Z0-9]{5}$/i.test(value),
+    'Enter a 6-digit authenticator code or a recovery code.',
+  )
+  .transform((value) => value.toUpperCase());
+
+const twoFactorLoginSchema = z.object({
+  challengeToken: z.string({ error: 'Complete password verification first.' }).min(1, 'Complete password verification first.'),
+  code: twoFactorLoginCode,
+});
+
+const twoFactorActionSchema = z.object({
+  password: z.string({ error: 'Your password is required.' }).min(1, 'Your password is required.'),
+  code: z.string({ error: 'Enter a valid authenticator or recovery code.' })
+    .trim().min(6, 'Enter a valid authenticator or recovery code.').max(24, 'Enter a valid authenticator or recovery code.'),
+});
+
+const organizerPrivacyRequestSchema = z.object({
+  type: z.enum(['DATA_EXPORT', 'DEACTIVATION', 'DELETION'], { error: 'Choose a valid privacy request.' }),
+  reason: z.string().trim().max(500, 'Reason must be 500 characters or fewer.').optional().default(''),
+  password: z.string({ error: 'Your password is required.' }).min(1, 'Your password is required.'),
+});
+
 const pagination = (max = 100, defaultLimit = 100) => ({
   page: z.coerce.number().int('Page must be a whole number.').min(1, 'Page must be positive.').default(1),
   limit: z.coerce.number().int('Limit must be a whole number.').min(1, 'Limit must be positive.').max(max, `Limit must be at most ${max}.`).default(defaultLimit),
@@ -174,6 +220,7 @@ const organizerEventQuerySchema = z.object({
 const registrationListQuerySchema = z.object({
   q: optionalText(100, 'Search text'),
   status: z.union([z.literal(''), z.enum(['REGISTERED', 'CANCELLED'])]).optional().default(''),
+  registrationId: z.union([z.literal(''), z.uuid('Invalid registration.')]).optional().default(''),
   ...pagination(),
 }).passthrough();
 
@@ -181,6 +228,7 @@ const attendeeQuerySchema = z.object({
   q: optionalText(100, 'Search text'),
   status: z.union([z.literal(''), z.enum(['REGISTERED', 'CANCELLED'])]).optional().default(''),
   attendance: z.union([z.literal(''), z.enum(['ATTENDED', 'NOT_ATTENDED'])]).optional().default(''),
+  registrationId: z.union([z.literal(''), z.uuid('Invalid registration.')]).optional().default(''),
   ...pagination(),
 }).passthrough();
 
@@ -205,10 +253,11 @@ const notificationListQuerySchema = z.object({
   q: optionalText(100, 'Search text'),
   category: z.enum([
     'ALL', 'EVENT_UPDATES', 'REGISTRATIONS', 'CANCELLATIONS',
-    'REMINDERS', 'SUBSCRIPTIONS', 'SYSTEM',
+    'REMINDERS', 'SUBSCRIPTIONS', 'PAYMENTS', 'SYSTEM',
   ]).optional().default('ALL'),
-  type: optionalText(50, 'Notification type'),
+  type: optionalText(60, 'Notification type'),
   status: z.enum(['ALL', 'READ', 'UNREAD']).optional().default('ALL'),
+  notificationId: z.string().trim().optional().default('').refine((value) => !value || /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value), 'Invalid notification id.'),
   from: z.string().trim().max(30, 'Start date is too long.').optional().default(''),
   to: z.string().trim().max(30, 'End date is too long.').optional().default(''),
   sort: z.enum(['newest', 'oldest']).optional().default('newest'),
@@ -237,6 +286,12 @@ const profileUpdateSchema = z.object({
   // Organizer fields. The service rejects these for participants.
   designation: optionalNullableText(120, 'Designation'),
   location: optionalNullableText(160, 'Location'),
+  bio: optionalNullableText(500, 'Bio'),
+  website: optionalUrl('Website'),
+  linkedinUrl: optionalUrl('LinkedIn URL'),
+  twitterUrl: optionalUrl('X (Twitter) URL'),
+  instagramUrl: optionalUrl('Instagram URL'),
+  facebookUrl: optionalUrl('Facebook URL'),
   // Participant fields. The service rejects these for organizers.
   dateOfBirth: z.preprocess(
     (value) => (value === '' || value == null ? null : value),
@@ -276,10 +331,22 @@ const preferencesSchema = z.object({
   // Appearance
   theme: z.enum(['light', 'dark', 'system'], { error: 'Theme must be light, dark or system.' }).optional(),
   compactLayout: booleanValue.optional(),
-  // Account
-  language: z.string().trim().min(2, 'Choose a language.').max(10, 'Language code is too long.').regex(/^[a-z]{2}(-[A-Z]{2})?$/, 'Use a language code such as en or en-US.').optional(),
-  timezone: z.string().trim().min(1, 'Choose a timezone.').max(64, 'Timezone is too long.').optional(),
-  dateFormat: z.enum(['DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD', 'D MMM YYYY']).optional(),
+  // Account and regional display
+  language: z.enum(['en', 'hi', 'mr'], { error: 'Choose English, हिन्दी or मराठी.' }).optional(),
+  timezone: z.string().trim().min(1, 'Choose a timezone.').max(64, 'Timezone is too long.')
+    .refine((value) => {
+      try {
+        new Intl.DateTimeFormat('en', { timeZone: value });
+        return true;
+      } catch {
+        return false;
+      }
+    }, 'Choose a valid IANA timezone.')
+    .optional(),
+  dateFormat: z.enum(['DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD']).optional(),
+  timeFormat: z.enum(['12h', '24h']).optional(),
+  currency: z.enum(['INR', 'USD', 'EUR']).optional(),
+  sidebarCollapsed: booleanValue.optional(),
   // Common notifications
   emailNotifications: booleanValue.optional(),
   inAppNotifications: booleanValue.optional(),
@@ -318,6 +385,37 @@ const preferencesSchema = z.object({
   preferredLocations: optionalNullableText(1000, 'Preferred locations'),
   registrationConfirmations: booleanValue.optional(),
   ticketNotifications: booleanValue.optional(),
+  // Granular account notifications. Mandatory notices are forced on by the
+  // service even when a client submits false.
+  registrationConfirmation: booleanValue.optional(),
+  eventUpdates: booleanValue.optional(),
+  eventCancellation: booleanValue.optional(),
+  eventReminders: booleanValue.optional(),
+  upcomingEventReminders: booleanValue.optional(),
+  ticketConfirmation: booleanValue.optional(),
+  ticketUpdates: booleanValue.optional(),
+  ticketCancellation: booleanValue.optional(),
+  paymentSuccessful: booleanValue.optional(),
+  paymentFailed: booleanValue.optional(),
+  refundUpdates: booleanValue.optional(),
+  loginAlerts: booleanValue.optional(),
+  importantAnnouncements: booleanValue.optional(),
+  eventsEmail: booleanValue.optional(),
+  eventsInApp: booleanValue.optional(),
+  ticketsEmail: booleanValue.optional(),
+  ticketsInApp: booleanValue.optional(),
+  paymentsEmail: booleanValue.optional(),
+  paymentsInApp: booleanValue.optional(),
+  accountEmail: booleanValue.optional(),
+  accountInApp: booleanValue.optional(),
+  remindersEmail: booleanValue.optional(),
+  remindersInApp: booleanValue.optional(),
+  promotionsEmail: booleanValue.optional(),
+  promotionsInApp: booleanValue.optional(),
+  transactionalEmail: booleanValue.optional(),
+  transactionalInApp: booleanValue.optional(),
+  securityEmail: booleanValue.optional(),
+  securityInApp: booleanValue.optional(),
 }).passthrough();
 
 const organizationUpdateSchema = z.object({
@@ -332,7 +430,7 @@ const organizationUpdateSchema = z.object({
   ),
   website: z.preprocess(
     (value) => (value === '' || value == null ? null : value),
-    z.string().trim().max(200, 'Website is too long.').regex(/^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i, 'Enter a valid website address.').nullable().optional(),
+    z.string().trim().max(2048, 'Website is too long.').regex(/^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i, 'Enter a valid website address.').nullable().optional(),
   ),
   address: optionalNullableText(500, 'Organization address'),
   description: optionalNullableText(2000, 'Organization description'),
@@ -425,9 +523,14 @@ const refundRequestSchema = z.object({
 });
 
 const paymentListQuerySchema = z.object({
-  status: z.union([z.literal(''), z.enum(['CREATED', 'PENDING', 'PAID', 'FAILED', 'CANCELLED', 'EXPIRED', 'REFUNDED'])]).optional().default(''),
+  status: z.union([
+    z.literal(''),
+    z.enum(['ALL', 'CREATED', 'PENDING', 'PAID', 'SUCCESS', 'SUCCESSFUL', 'FAILED', 'CANCELLED', 'EXPIRED', 'REFUNDED']),
+  ]).optional().default(''),
   eventId: z.union([z.literal(''), z.uuid('Invalid event.')]).optional().default(''),
   q: optionalText(100, 'Search text'),
+  search: optionalText(100, 'Search text'),
+  sort: z.enum(['newest', 'oldest']).optional().default('newest'),
   from: z.union([z.literal(''), z.string().datetime()]).optional().default(''),
   to: z.union([z.literal(''), z.string().datetime()]).optional().default(''),
   ...pagination(100, 10),
@@ -478,4 +581,10 @@ module.exports = {
   organizerRegistrationSchema,
   platformPaymentSettingsSchema,
   booleanValue,
+  twoFactorLoginSchema,
+  twoFactorActionSchema,
+  organizerPrivacyRequestSchema,
+  passwordConfirmation,
+  ...require('./eventFormSchema'),
+  ...require('./participantAccountSchema'),
 };

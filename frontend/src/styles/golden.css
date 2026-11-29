@@ -240,8 +240,7 @@ p { line-height: 1.65; }
 
 .profile-card-avatar,
 .recent-avatar,
-.profile-avatar,
-.app-sidebar-avatar {
+.profile-avatar {
   background: linear-gradient(135deg, var(--gold-200), var(--gold-100));
   color: var(--gold-700);
 }
@@ -249,16 +248,8 @@ p { line-height: 1.65; }
 .dashboard-welcome { margin: 0 0 16px; color: var(--text-secondary); }
 .dashboard-heading { margin-bottom: 22px; }
 
-/* Full-width workspace: no half-screen dashboards or stranded empty space. */
-.dashboard-layout {
-  grid-template-columns: 264px minmax(0, 1fr);
-  min-height: calc(100dvh - var(--app-header-height));
-}
-
-.dashboard-layout.sidebar-collapsed { grid-template-columns: 80px minmax(0, 1fr); }
-.dashboard-workspace { min-width: 0; padding: 26px clamp(16px, 2.6vw, 36px) 48px; }
-.dashboard-workspace > .page-shell,
-.dashboard-page { width: 100%; max-width: var(--content-max); margin: 0 auto; }
+/* Sidebar and dashboard-shell geometry live in sidebar.css; this layer only
+   supplies golden theme treatments. */
 .dashboard-workspace .organizer-page { max-width: none; }
 .dashboard-workspace .page-shell > footer { margin-inline: 0; }
 
@@ -366,59 +357,10 @@ p { line-height: 1.65; }
 
 /* ── Sidebar ────────────────────────────────────────────────────────────── */
 
-.app-sidebar {
-  top: var(--app-header-height);
-  height: calc(100dvh - var(--app-header-height));
-  padding: 18px 12px 14px;
-  border-right: 1px solid var(--border);
-}
-
-.app-sidebar-header { border-bottom: 1px solid var(--border-subtle); margin-bottom: 8px; }
-.app-sidebar-account {
-  border-radius: var(--radius);
-  background: var(--bg-card-secondary);
-  padding: 11px 12px;
-  margin: 14px 2px 16px;
-}
-.app-sidebar-account:hover { border-color: var(--border-strong); background: var(--accent-soft); }
-.app-sidebar-account.is-active { border-color: var(--accent); background: var(--accent-soft); }
-
-.app-sidebar-group-label {
-  color: var(--text-muted);
-  font-size: var(--text-2xs);
-  font-weight: 800;
-  letter-spacing: 0.13em;
-  padding: 12px 12px 6px;
-}
-
-.app-sidebar-link {
-  min-height: 42px;
-  border-radius: 10px;
-  font-size: var(--text-base);
-  font-weight: 600;
-}
-
-.app-sidebar-link:hover { background: var(--bg-hover); color: var(--text-primary); }
-.app-sidebar-link.is-active {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent-text);
-  font-weight: 700;
-}
-
+/* Golden Amber active indicator; layout is defined in sidebar.css. */
 .app-sidebar-active-indicator {
-  left: 0;
-  width: 3px;
   background: linear-gradient(180deg, var(--gold-400), var(--gold-600));
 }
-
-.app-sidebar.is-collapsed .app-sidebar-active-indicator { left: -10px; }
-.app-sidebar-divider { background: var(--border-subtle); }
-.app-sidebar-footer { border-top: 1px solid var(--border-subtle); }
-.app-sidebar-logout:hover { background: var(--danger-soft); color: var(--danger-text); }
-.app-sidebar-tooltip { background: var(--text-primary); color: var(--bg-card); border-radius: 8px; }
-.app-sidebar-tooltip::before { background: var(--text-primary); }
-.dashboard-scrim { background: var(--bg-overlay); }
 
 /* ── Forms, dropdowns & file inputs ────────────────────────────────────── */
 
@@ -842,7 +784,11 @@ p { line-height: 1.65; }
   .auth-wrap { grid-template-columns: minmax(0, 1fr); }
   .auth-art { min-height: 280px; }
 }
-.dashboard-workspace > .form-page { width: min(920px, 100%); max-width: 920px; }
+.dashboard-workspace > .form-page {
+  width: min(920px, 100%);
+  max-width: 920px;
+  padding: 8px 0 40px;
+}
 .form-page { max-width: 920px; }
 .auth-art {
   background: linear-gradient(155deg, var(--hero-start), var(--hero-mid) 55%, var(--hero-end));
@@ -863,6 +809,7 @@ p { line-height: 1.65; }
 .auth-form h1 { font-size: var(--text-3xl); font-weight: 800; }
 .auth-form > p { color: var(--text-secondary); }
 .auth-switch a { color: var(--accent-text); font-weight: 700; }
+.auth-switch-login { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; text-align: center; }
 
 /* ── Responsive behaviour ───────────────────────────────────────────────── */
 
@@ -873,8 +820,6 @@ p { line-height: 1.65; }
 }
 
 @media (max-width: 1100px) {
-  .dashboard-layout { grid-template-columns: 240px minmax(0, 1fr); }
-  .dashboard-workspace { padding-inline: 20px; }
   .detail-layout { grid-template-columns: minmax(0, 1fr) 310px; gap: 28px; }
 }
 
@@ -886,9 +831,6 @@ p { line-height: 1.65; }
 
 @media (max-width: 760px) {
   :root { --app-header-height: 68px; }
-  .dashboard-layout,
-  .dashboard-layout.sidebar-collapsed { min-height: calc(100dvh - var(--app-header-height)); }
-  .dashboard-workspace { padding: 16px 14px calc(28px + env(safe-area-inset-bottom, 0px)); }
   .dashboard-heading,
   .dash-head { flex-wrap: wrap; gap: 12px; }
   .dashboard-heading h1,

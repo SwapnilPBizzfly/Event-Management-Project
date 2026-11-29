@@ -5,22 +5,24 @@ import { notificationIcon } from '../../notifications/NotificationItem';
 import { isNotificationRead, notificationDestination } from '../../../utils/notificationTarget';
 import { notifyNotificationsChanged } from '../../../utils/notificationEvents';
 import { notificationService } from '../../../services/notificationService';
+import { useTheme } from '../../../context/ThemeContext';
 import { EmptyState, Skeleton } from '../../common/ui';
 
-function timeAgo(value) {
-  if (!value) return '';
-  const minutes = Math.floor((Date.now() - new Date(value).getTime()) / 60000);
-  if (minutes < 1) return 'Just now';
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  return new Date(value).toLocaleDateString(undefined, { day: '2-digit', month: 'short' });
-}
-
 export default function RecentNotifications({ notifications = [], unreadCount = 0, loading = false }) {
+  const { formatDate } = useTheme();
   const navigate = useNavigate();
+
+  function timeAgo(value) {
+    if (!value) return '';
+    const minutes = Math.floor((Date.now() - new Date(value).getTime()) / 60000);
+    if (minutes < 1) return 'Just now';
+    if (minutes < 60) return `${minutes}m ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours}h ago`;
+    const days = Math.floor(hours / 24);
+    if (days < 7) return `${days}d ago`;
+    return formatDate(value);
+  }
   const [busyId, setBusyId] = useState(null);
 
   async function markRead(item) {

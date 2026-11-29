@@ -22,6 +22,6 @@ async function main() {
     ];
     for (let i = 0; i < samples.length; i++) await prisma.event.create({ data: { ...samples[i], eventDate: new Date(Date.now() + dates[i] * 86400000), organizerId: organizer.id, status: 'PUBLISHED' } });
   }
-  console.log(`Organizer ready: ${admin.email}. Event samples are in the database; add ticket categories before selling tickets.`);
+  console.log(`Organizer ready: ${organizer.email}. Event samples are in the database; add ticket categories before selling tickets.`);
 }
 main().catch((e) => { console.error(e); process.exitCode = 1; }).finally(() => prisma.$disconnect());

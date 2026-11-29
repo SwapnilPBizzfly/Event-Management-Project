@@ -9,9 +9,7 @@ import {
   LayoutDashboard,
   MessageSquareText,
   QrCode,
-  Settings,
   Ticket,
-  UserRound,
   Users,
 } from 'lucide-react';
 import { isOrganizer } from '../../utils/roles';
@@ -39,11 +37,8 @@ function organizerNav() {
         { label: 'Events', to: '/organizer/events', icon: CalendarDays, end: true },
         { label: 'Create Event', to: '/organizer/events/create', icon: CalendarPlus, end: true },
         { label: 'Participants', to: '/organizer/participants', icon: Users },
-        { label: 'Ticket Types', to: '/organizer/tickets', icon: Ticket },
-        { label: 'Ticket Check-in', to: '/organizer/tickets/verify', icon: QrCode },
-        { label: 'Profile', to: '/organizer/profile', icon: UserRound },
-        { label: 'Feedback', to: '/organizer/feedback', icon: MessageSquareText },
-        { label: 'Settings', to: '/organizer/settings', icon: Settings },
+        { label: 'Ticket Types', to: '/organizer/tickets', icon: Ticket, end: true },
+        { label: 'Ticket Check-in', to: '/organizer/tickets/verify', icon: QrCode, end: true },
       ],
     },
     {
@@ -59,6 +54,7 @@ function organizerNav() {
       items: [
         { label: 'History', to: '/organizer/history', icon: Activity },
         { label: 'Notifications', to: '/organizer/notifications', icon: Bell },
+        { label: 'Feedback', to: '/organizer/feedback', icon: MessageSquareText },
       ],
     },
   ];
@@ -80,6 +76,12 @@ function participantNav() {
         { label: 'Browse Events', to: '/participant/events', icon: Compass, end: true },
         { label: 'My Registrations', to: '/participant/registrations', icon: ClipboardList },
         { label: 'My Tickets', to: '/participant/tickets', icon: Ticket },
+      ],
+    },
+    {
+      id: 'finance',
+      label: 'Finance',
+      items: [
         { label: 'Payments', to: '/participant/payments', icon: CreditCard },
       ],
     },
@@ -98,12 +100,18 @@ export function getNavigationForRole(role) {
   return participantNav();
 }
 
+export const ORGANIZER_ACCOUNT_PATH = '/organizer/account';
+
+export function getAccountPath(role) {
+  return isOrganizer(role) ? ORGANIZER_ACCOUNT_PATH : '/participant/account';
+}
+
 export function getProfilePath(role) {
-  return isOrganizer(role) ? '/organizer/profile' : '/participant/profile';
+  return isOrganizer(role) ? ORGANIZER_ACCOUNT_PATH : '/participant/account?section=profile';
 }
 
 export function getSettingsPath(role) {
-  return isOrganizer(role) ? '/organizer/settings' : '/participant/settings';
+  return isOrganizer(role) ? ORGANIZER_ACCOUNT_PATH : '/participant/account';
 }
 
 export function getRoleMeta(role) {
@@ -115,9 +123,12 @@ export function getRoleMeta(role) {
 const PATH_ALIASES = [
   [/^\/organizer\/(attendance|attendees)$/, '/organizer/participants'],
   [/^\/organizer\/events\/[^/]+\/(participants|attendance|attendees)$/, '/organizer/participants'],
+  [/^\/organizer\/events\/edit\/[^/]+$/, '/organizer/events'],
   [/^\/organizer\/events\/[^/]+\/edit$/, '/organizer/events'],
   [/^\/organizer\/events\/(?!create$)[^/]+$/, '/organizer/events'],
   [/^\/participant\/(history|completed|cancelled|missed)$/, '/participant/registrations'],
+  [/^\/organizer\/(profile|settings)$/, '/organizer/account'],
+  [/^\/participant\/(profile|settings)$/, '/participant/account'],
   [/^\/participant\/events\/[^/]+$/, '/participant/events'],
 ];
 

@@ -10,6 +10,7 @@ const eventRoutes = require('./routes/eventRoutes');
 const registrationRoutes = require('./routes/registrationRoutes');
 const organizerRoutes = require('./routes/organizerRoutes');
 const platformRoutes = require('./routes/platformRoutes');
+const participantRoutes = require('./routes/participantRoutes');
 const ticketRoutes = require('./routes/ticketRoutes');
 const paymentRoutes = require('./routes/paymentRoutes');
 const webhookRoutes = require('./routes/webhookRoutes');
@@ -66,6 +67,7 @@ app.use('/api/registrations', registrationRoutes);
 app.use('/api/tickets', ticketRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/organizer', organizerRoutes);
+app.use('/api/participant', participantRoutes);
 app.use('/api', platformRoutes);
 
 app.use((_req, res) => res.status(404).json({ success: false, message: 'Route not found' }));

@@ -22,6 +22,9 @@ const config = Object.freeze({
   port: readPort(process.env.PORT, 8080),
   clientUrl: process.env.CLIENT_URL || 'http://127.0.0.1:5174',
   jwtSecret: process.env.JWT_SECRET || '',
+  // Optional dedicated key for encrypting TOTP secrets. In development we
+  // derive a stable key from JWT_SECRET; production deployments should set it.
+  twoFactorEncryptionKey: process.env.TWO_FACTOR_ENCRYPTION_KEY || '',
   databaseUrl: process.env.DATABASE_URL || '',
   razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
   razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET || '',

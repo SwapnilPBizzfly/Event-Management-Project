@@ -1,7 +1,8 @@
 'use strict';
 
 const authService = require('../services/authService');
-const { registrationSchema, loginSchema, organizerRegistrationSchema } = require('../validators');
+const { registrationSchema, loginSchema, organizerRegistrationSchema, twoFactorLoginSchema } = require('../validators');
+const { requestMeta } = require('../utils/session');
 
 async function register(req, res, next) {
   try {
@@ -18,7 +19,7 @@ async function registerOrganizer(req, res, next) {
     res.status(201).json({
       success: true,
       data: { user },
-      message: 'Organizer application received. You can log in after a super admin approves it.',
+      message: 'Organizer account created. You can sign in now.',
     });
   } catch (error) {
     next(error);
@@ -27,7 +28,16 @@ async function registerOrganizer(req, res, next) {
 
 async function login(req, res, next) {
   try {
-    const data = await authService.login(loginSchema.parse(req.body));
+    const data = await authService.login(loginSchema.parse(req.body), requestMeta(req));
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function verifyTwoFactorLogin(req, res, next) {
+  try {
+    const data = await authService.verifyTwoFactorLogin(twoFactorLoginSchema.parse(req.body), requestMeta(req));
     res.json({ success: true, data });
   } catch (error) {
     next(error);
@@ -35,7 +45,7 @@ async function login(req, res, next) {
 }
 
 function me(req, res) {
-  res.json({ success: true, data: { user: req.user } });
+  res.json({ success: true, data: { user: authService.publicUser(req.user) } });
 }
 
-module.exports = { register, registerOrganizer, login, me };
+module.exports = { register, registerOrganizer, login, verifyTwoFactorLogin, me };

@@ -60,6 +60,14 @@ async function unsubscribe(req, res, next) {
   }
 }
 
+async function subscribers(req, res, next) {
+  try {
+    res.json({ success: true, data: await platformService.subscribers(req.user) });
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function getProfile(req, res, next) {
   try {
     res.json({ success: true, data: { user: await platformService.getProfile(req.user) } });
@@ -154,6 +162,7 @@ module.exports = {
   getSubscription,
   subscribe,
   unsubscribe,
+  subscribers,
   getProfile,
   updateProfile,
   getProfileOverview,

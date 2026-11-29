@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import { CheckCircle2, QrCode, ScanLine, XCircle } from 'lucide-react';
 import { paymentService } from '../../services/paymentService';
 import { FormField } from '../../components/common/ui';
-
-const format = (value) => value ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+import { useTheme } from '../../context/ThemeContext';
 
 export default function OrganizerTicketVerification() {
+  const { formatDateTime } = useTheme();
+  const format = (value) => (value ? formatDateTime(value) : '—');
   const [token, setToken] = useState('');
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');

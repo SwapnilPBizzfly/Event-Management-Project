@@ -8,6 +8,7 @@ const registrationRepository = require('./registrationRepository');
 // than registration rows (an order may reserve several seats at once).
 const activeRegistrationSelect = {
   id: true,
+  participantId: true,
   paymentStatus: true,
   order: { select: { quantity: true } },
 };
@@ -178,6 +179,7 @@ async function findAttendees(eventId, organizerId, filters = {}) {
     eventId,
     ...(filters.status ? { status: filters.status } : {}),
     ...(filters.attendance ? { attendance: filters.attendance } : {}),
+    ...(filters.registrationId ? { id: filters.registrationId } : {}),
     ...(contains
       ? {
           OR: [

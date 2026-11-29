@@ -23,6 +23,15 @@ const profileFields = {
   city: true,
   state: true,
   country: true,
+  bio: true,
+  website: true,
+  linkedinUrl: true,
+  twitterUrl: true,
+  instagramUrl: true,
+  facebookUrl: true,
+  emailVerifiedAt: true,
+  phoneVerifiedAt: true,
+  twoFactorEnabledAt: true,
   organizerStatus: true,
 };
 
@@ -37,7 +46,14 @@ function findById(id, client = prisma) {
 function findAuthById(id, client = prisma) {
   return client.user.findUnique({
     where: { id },
-    select: { id: true, name: true, email: true, mobile: true, role: true, isActive: true },
+    // `photoUrl` is internal and is never returned to clients. It is selected
+    // here so auth responses can expose only a safe `hasPhoto` flag, letting
+    // the navbar load the authenticated photo endpoint after a refresh.
+    select: {
+      id: true, name: true, email: true, mobile: true, role: true, isActive: true,
+      photoUrl: true, bio: true, emailVerifiedAt: true, phoneVerifiedAt: true,
+      twoFactorEnabledAt: true, organizerStatus: true,
+    },
   });
 }
 

@@ -4,12 +4,12 @@ import { DashboardHeader, ErrorState, LoadingState } from '../common/ui';
 import { SettingsSidebar } from './SettingsSidebar';
 
 export function SettingsLayout({
-  role, title, description, sections, activeId, onSelect,
+  role, title, description, sections, activeId, onSelect, eyebrow,
   loading = false, error = '', onRetry, children,
 }) {
   return <main className="page-shell settings-page">
     <DashboardHeader
-      eyebrow={role === 'ORGANIZER' ? 'ORGANIZER SETTINGS' : 'PARTICIPANT SETTINGS'}
+      eyebrow={eyebrow || (role === 'ORGANIZER' ? 'ORGANIZER SETTINGS' : 'PARTICIPANT SETTINGS')}
       title={title}
       description={description}
     />

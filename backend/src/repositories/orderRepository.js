@@ -12,6 +12,20 @@ const orderInclude = {
   },
   ticketCategory: { select: { id: true, name: true, code: true, kind: true } },
   participant: { select: { id: true, name: true, email: true, mobile: true } },
+  payments: {
+    orderBy: { createdAt: 'desc' },
+    take: 1,
+    select: {
+      id: true,
+      gatewayPaymentId: true,
+      status: true,
+      amount: true,
+      currency: true,
+      method: true,
+      paidAt: true,
+      createdAt: true,
+    },
+  },
 };
 
 function create(client, data) {
@@ -51,13 +65,32 @@ function update(client, id, data) {
   return client.order.update({ where: { id }, data, include: orderInclude });
 }
 
+function normalizeStatus(status) {
+  if (Array.isArray(status)) return status.map((value) => String(value || '').trim().toUpperCase()).filter(Boolean);
+  const value = String(status || '').trim().toUpperCase();
+  if (!value || value === 'ALL') return null;
+  if (value === 'SUCCESS' || value === 'SUCCESSFUL' || value === 'SUCCEEDED') return 'PAID';
+  return value;
+}
+
 function listForParticipant(participantId, filters = {}) {
   const where = { participantId };
-  if (filters.status && filters.status !== 'ALL') where.status = filters.status;
+  const status = normalizeStatus(filters.status);
+  if (status) where.status = Array.isArray(status) ? { in: status } : status;
+  const q = String(filters.q || filters.search || '').trim();
+  if (q) {
+    where.OR = [
+      { orderNumber: { contains: q, mode: 'insensitive' } },
+      { event: { title: { contains: q, mode: 'insensitive' } } },
+      { payments: { some: { gatewayPaymentId: { contains: q, mode: 'insensitive' } } } },
+    ];
+  }
   const take = Math.min(Math.max(Number(filters.limit) || 10, 1), 50);
   const skip = (Math.max(Number(filters.page) || 1, 1) - 1) * take;
+  const sort = String(filters.sort || 'newest').toLowerCase();
+  const orderBy = sort === 'oldest' ? { createdAt: 'asc' } : { createdAt: 'desc' };
   return prisma.$transaction([
-    prisma.order.findMany({ where, include: orderInclude, orderBy: { createdAt: 'desc' }, skip, take }),
+    prisma.order.findMany({ where, include: orderInclude, orderBy, skip, take }),
     prisma.order.count({ where }),
   ]);
 }

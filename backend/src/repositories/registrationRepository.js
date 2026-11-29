@@ -39,6 +39,7 @@ async function findMine(participantId, filters = {}) {
   const where = {
     participantId,
     ...(filters.status ? { status: filters.status } : {}),
+    ...(filters.registrationId ? { id: filters.registrationId } : {}),
     ...(contains
       ? {
           OR: [

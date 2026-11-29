@@ -2,27 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
 import Sidebar from './Sidebar';
-import { SIDEBAR_STORAGE_KEY } from '../navigation/navConfig';
-
-function readCollapsed() {
-  try {
-    return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
+import MobileSidebarDrawer from './sidebar/MobileSidebarDrawer';
+import { useAuth } from '../../hooks/useAuth';
+import { useTheme } from '../../context/ThemeContext';
+import { getRoleMeta } from '../navigation/navConfig';
 
 export default function DashboardLayout() {
+  const { user } = useAuth();
+  const { sidebarCollapsed, setSidebarCollapsed } = useTheme();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(readCollapsed);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(SIDEBAR_STORAGE_KEY, collapsed ? '1' : '0');
-    } catch {
-      // Ignore storage failures; layout still works in-memory.
-    }
-  }, [collapsed]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -34,21 +22,16 @@ export default function DashboardLayout() {
     return () => media.removeEventListener('change', onChange);
   }, []);
 
+  const roleMeta = getRoleMeta(user?.role);
+
   return (
-    <div className={`dashboard-layout ${collapsed ? 'sidebar-collapsed' : ''}`}>
-      {drawerOpen && (
-        <button
-          type="button"
-          className="dashboard-scrim"
-          aria-label="Close navigation"
-          onClick={() => setDrawerOpen(false)}
-        />
-      )}
+    <div className={`dashboard-layout ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+      <MobileSidebarDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
       <Sidebar
         open={drawerOpen}
-        collapsed={collapsed}
+        collapsed={sidebarCollapsed}
         onClose={() => setDrawerOpen(false)}
-        onToggle={() => setCollapsed((value) => !value)}
+        onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
       />
       <div className="dashboard-workspace">
         <div className="dashboard-mobile-bar">
@@ -63,8 +46,7 @@ export default function DashboardLayout() {
             {drawerOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
           <div className="dashboard-mobile-bar-copy">
-            <span className="dashboard-mobile-bar-title">Eventora</span>
-            <span className="dashboard-mobile-bar-subtitle">Workspace</span>
+            <span className="dashboard-mobile-bar-title">{roleMeta.workspace}</span>
           </div>
         </div>
         <Outlet />

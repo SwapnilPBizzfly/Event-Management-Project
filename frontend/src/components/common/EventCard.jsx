@@ -2,21 +2,24 @@ import { ArrowRight, CalendarDays, MapPin, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { isOrganizer } from '../../utils/roles';
+import { useTheme } from '../../context/ThemeContext';
 
 export default function EventCard({ event }) {
   const { user } = useAuth();
+  const { formatDateTime, formatDateParts, formatTime } = useTheme();
+  const dateParts = formatDateParts(event.eventDate);
   const detailsPath = isOrganizer(user?.role) ? `/organizer/events/${event.id}` : user?.role === 'PARTICIPANT' ? `/participant/events/${event.id}` : `/events/${event.id}`;
   return (
     <article className="event-card">
       <div className="card-art">
         <div className="art-glow" />
-        <span className="art-date">{new Date(event.eventDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
+        <span className="art-date">{dateParts.month} {dateParts.day}</span>
         <span className="art-tag"><CalendarDays size={14} />{event.eventType || 'Upcoming'}</span>
         <div className="art-lines" />
       </div>
       <div className="event-card-body">
         <div className="event-meta">
-          <span><CalendarDays size={14} />{new Date(event.eventDate).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}{event.endAt ? ` – ${new Date(event.endAt).toLocaleTimeString(undefined, { timeStyle: 'short' })}` : ''}</span>
+          <span><CalendarDays size={14} />{formatDateTime(event.eventDate)}{event.endAt ? ` – ${formatTime(event.endAt)}` : ''}</span>
           <span><MapPin size={14} />{event.venueName ? `${event.venueName} · ` : ''}{event.city || event.location}</span>
         </div>
         <div className="capacity-line"><Users size={14} />{event.availableCapacity} of {event.capacity} spots left{event.collectMoney ? ` · ${event.amountPerPerson} per person at venue` : ''}</div>

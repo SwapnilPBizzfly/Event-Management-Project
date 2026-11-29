@@ -2,11 +2,13 @@
 
 const router = require('express').Router();
 const controller = require('../controllers/eventController');
+const eventFormController = require('../controllers/eventFormController');
 const { authenticate, optionalAuthenticate } = require('../middleware/authMiddleware');
 const { allowRoles } = require('../middleware/roleMiddleware');
 const { uuidParam } = require('../validators/validateUuid');
 
 router.get('/', controller.list);
+router.get('/:id/image', uuidParam('id'), eventFormController.publicImage);
 router.get('/:id', optionalAuthenticate, uuidParam('id'), controller.get);
 router.post('/', authenticate, allowRoles('ORGANIZER'), controller.create);
 router.put('/:id', authenticate, allowRoles('ORGANIZER'), uuidParam('id'), controller.update);

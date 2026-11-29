@@ -6,15 +6,15 @@ import { organizerService } from '../../services/organizerService';
 import { useToast } from '../../context/ToastContext';
 import { FormField, LoadingState } from '../../components/common/ui';
 import Modal from '../../components/common/Modal';
+import { useTheme } from '../../context/ThemeContext';
 
 const blank = {
   name: '', code: '', description: '', kind: 'STANDARD', price: '0', earlyBirdPrice: '', earlyBirdEndsAt: '',
   groupMinQuantity: '', groupPrice: '', quantity: '', maxPerOrder: '10', salesStartAt: '', salesEndAt: '', status: 'ACTIVE', sortOrder: '0',
 };
 const asLocal = (value) => { if (!value) return ''; const date = new Date(value); date.setMinutes(date.getMinutes() - date.getTimezoneOffset()); return date.toISOString().slice(0, 16); };
-const money = (value) => Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 });
-
 export default function OrganizerTickets() {
+  const { formatCurrency: money } = useTheme();
   const { id: routeId } = useParams();
   const notify = useToast();
   const [events, setEvents] = useState([]);
@@ -112,9 +112,9 @@ export default function OrganizerTickets() {
       {loading && eventId ? <LoadingState label="Loading ticket categories…"/> : <div className="table-scroll"><table className="data-table"><thead><tr><th>Ticket</th><th>Type</th><th>Price</th><th>Early bird</th><th>Group</th><th>Available</th><th>Status</th><th>Actions</th></tr></thead><tbody>{tickets.map((ticket) => <tr key={ticket.id}>
         <td><strong>{ticket.name}</strong><small className="muted-copy">{ticket.code}</small></td>
         <td>{ticket.kind.toLowerCase()}</td>
-        <td>₹{money(ticket.price)}</td>
-        <td>{ticket.earlyBirdPrice == null ? '—' : `₹${money(ticket.earlyBirdPrice)}`}</td>
-        <td>{ticket.groupPrice == null ? '—' : `₹${money(ticket.groupPrice)} (${ticket.groupMinQuantity}+)`}</td>
+        <td>{money(ticket.price)}</td>
+        <td>{ticket.earlyBirdPrice == null ? '—' : money(ticket.earlyBirdPrice)}</td>
+        <td>{ticket.groupPrice == null ? '—' : `${money(ticket.groupPrice)} (${ticket.groupMinQuantity}+)`}</td>
         <td>{ticket.available == null ? 'Unlimited' : ticket.available}</td>
         <td><span className="status">{ticket.status.toLowerCase()}</span></td>
         <td><div className="inline-actions"><button className="btn btn-outline btn-sm" onClick={() => openEditor(ticket)}>Edit</button><button className="btn btn-outline btn-sm" disabled={busy} onClick={() => remove(ticket)}><Trash2 size={14}/> Remove</button></div></td>

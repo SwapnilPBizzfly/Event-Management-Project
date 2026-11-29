@@ -11,9 +11,7 @@ export function accountRole(user) {
 export const LANGUAGES = [
   { value: 'en', label: 'English' },
   { value: 'hi', label: 'हिन्दी (Hindi)' },
-  { value: 'es', label: 'Español' },
-  { value: 'fr', label: 'Français' },
-  { value: 'de', label: 'Deutsch' },
+  { value: 'mr', label: 'मराठी (Marathi)' },
 ];
 
 export const TIMEZONES = [
@@ -30,7 +28,17 @@ export const DATE_FORMATS = [
   { value: 'DD/MM/YYYY', label: 'DD/MM/YYYY' },
   { value: 'MM/DD/YYYY', label: 'MM/DD/YYYY' },
   { value: 'YYYY-MM-DD', label: 'YYYY-MM-DD' },
-  { value: 'D MMM YYYY', label: 'D MMM YYYY' },
+];
+
+export const TIME_FORMATS = [
+  { value: '12h', label: '12-hour (AM/PM)' },
+  { value: '24h', label: '24-hour' },
+];
+
+export const CURRENCIES = [
+  { value: 'INR', label: 'INR — Indian Rupee' },
+  { value: 'USD', label: 'USD — US Dollar' },
+  { value: 'EUR', label: 'EUR — Euro' },
 ];
 
 export const EVENT_CATEGORIES = [
@@ -57,13 +65,43 @@ export function formatDate(value, dateFormat = 'DD/MM/YYYY', timezone = 'UTC') {
   const parts = new Intl.DateTimeFormat('en-GB', {
     day: '2-digit', month: 'short', year: 'numeric', timeZone: timezone,
   }).formatToParts(date).reduce((result, part) => ({ ...result, [part.type]: part.value }), {});
+  const numeric = new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit', month: '2-digit', year: 'numeric', timeZone: timezone,
+  }).formatToParts(date).reduce((result, part) => ({ ...result, [part.type]: part.value }), {});
   const day = parts.day;
   const month = parts.month;
   const year = parts.year;
-  if (dateFormat === 'MM/DD/YYYY') return `${month}/${day}/${year}`;
-  if (dateFormat === 'YYYY-MM-DD') return `${year}-${day}-${month}`;
+  if (dateFormat === 'MM/DD/YYYY') return `${numeric.month}/${day}/${year}`;
+  if (dateFormat === 'YYYY-MM-DD') return `${year}-${numeric.month}-${day}`;
   if (dateFormat === 'D MMM YYYY') return `${Number(day)} ${month} ${year}`;
   return `${day}/${month}/${year}`;
+}
+
+const URL_FIELDS = {
+  website: 'Website',
+  linkedinUrl: 'LinkedIn URL',
+  twitterUrl: 'X (Twitter) URL',
+  instagramUrl: 'Instagram URL',
+  facebookUrl: 'Facebook URL',
+};
+
+export function validateSocialLinks(values = {}) {
+  const errors = {};
+  for (const [field, label] of Object.entries(URL_FIELDS)) {
+    const value = String(values[field] ?? '').trim();
+    if (!value) continue;
+    if (value.length > 2048) {
+      errors[field] = `${label} is too long.`;
+      continue;
+    }
+    try {
+      const parsed = new URL(value);
+      if (!['http:', 'https:'].includes(parsed.protocol)) errors[field] = `${label} must start with https:// or http://.`;
+    } catch {
+      errors[field] = `Enter a valid ${label.toLowerCase()} starting with https://.`;
+    }
+  }
+  return errors;
 }
 
 export function validateProfileDetails(values, role) {

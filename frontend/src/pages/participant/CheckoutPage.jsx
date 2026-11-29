@@ -4,12 +4,12 @@ import { ArrowLeft, ArrowRight, CreditCard, ShieldCheck, Ticket } from 'lucide-r
 import { eventService } from '../../services/eventService';
 import { paymentService, loadRazorpayCheckout } from '../../services/paymentService';
 import { useAuth } from '../../hooks/useAuth';
+import { useTheme } from '../../context/ThemeContext';
 import { FormField, LoadingState } from '../../components/common/ui';
 import { CharacterCounter, PhoneInput } from '../../components/common/FormControls';
 import { countryFromPhone, hasError, serverErrors, validateRegistration } from '../../utils/validation';
 
 const blank = { firstName: '', lastName: '', email: '', mobile: '', country: 'US', gender: '', organization: '', designation: '', specialRequirements: '' };
-const money = (value) => Number(value || 0).toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
 
 function checkoutKeyName(eventId, userId, ticketCategoryId, quantity) {
   return `eventora.checkout.${eventId}.${userId || 'guest'}.${ticketCategoryId}.${quantity}`;
@@ -52,6 +52,8 @@ export default function CheckoutPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { formatCurrency } = useTheme();
+  const money = (value) => formatCurrency(value);
   const [event, setEvent] = useState(null);
   const [tickets, setTickets] = useState([]);
   const [selectedId, setSelectedId] = useState(searchParams.get('ticket') || '');

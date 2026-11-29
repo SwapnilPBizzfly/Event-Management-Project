@@ -54,7 +54,6 @@ Event Management Project/
 │       │   ├── auth/
 │       │   ├── organizer/   # ticket catalog, finance and check-in
 │       │   ├── participant/ # checkout, payments and digital tickets
-│       │   └── admin/       # active super-admin console
 │       ├── routes/          # AppRoutes.jsx
 │       ├── services/        # centralized API clients
 │       ├── hooks/
@@ -63,7 +62,7 @@ Event Management Project/
 │       ├── styles/
 │       ├── App.jsx
 │       └── main.jsx
-├── scripts/                 # root-anchored npm command dispatcher
+├── scripts/                 # root-anchored npm dispatcher + demo registration seed
 ├── .env.example
 ├── nodemon.json
 ├── vitest.config.mjs
@@ -151,6 +150,18 @@ Optional repeatable UI fixtures:
 npm run db:seed:test-events
 ```
 
+### Demo registration records (manager walkthrough)
+
+To prepare 10 successful, database-backed registrations through the **real application APIs**, start the stack (`npm run dev`) and run:
+
+```powershell
+npm run db:seed:demo-registrations
+```
+
+The script signs up 10 clearly labelled demo participants (`demo.participant.01@eventora.demo` … `.10`, password `DemoParticipant@2026`), reuses or creates one event titled `DEMO: Eventora Registration Walkthrough`, creates a `DEMOFREE` free ticket category, and completes each checkout through `POST /api/payments/orders`. The application's own fulfillment transaction confirms every order, issues a digital ticket, and produces a persisted `REGISTERED` / `NOT_REQUIRED` registration with a real registration number and order number. The script is idempotent: re-running it reuses confirmed records instead of duplicating them. `DEMO_SEED_COUNT` overrides the default count (maximum 50).
+
+These are **demo records, not real customers or real gateway payments**. No Razorpay credentials are required or fabricated; free ticket orders carry no payment transaction reference because none is collected. The seeded organizer (`ADMIN_EMAIL`) owns the demo event so the values appear in its dashboard and finance endpoints. Remove or relabel these records before presenting the environment as production data.
+
 Migrations in `backend/prisma/migrations` are additive and preserve existing data. Do not run `prisma migrate reset` against a database you want to keep. To create a new development migration, use `npm run prisma:migrate -- --name <name>`.
 
 ## Commands
@@ -181,6 +192,7 @@ npm run dev
 | `npm run prisma:deploy` | Apply checked-in migrations without resetting data |
 | `npm run db:seed` | Seed the organizer and example events |
 | `npm run db:seed:test-events` | Seed repeatable UI test events |
+| `npm run db:seed:demo-registrations` | Create/reuse 10 confirmed demo registrations through the public APIs |
 
 ### Backend workspace
 
@@ -230,7 +242,7 @@ backend/src/routes/*.js
   → PostgreSQL
 ```
 
-Cross-cutting concerns live in `middleware/` (authentication, role checks, errors), `validators/` (Zod schemas and UUID params), `config/` (environment, the single shared `PrismaClient`, and the sole Razorpay SDK wrapper), `utils/` (typed HTTP errors, money and secret-redacted logs), and `jobs/` (scheduled reminders). The active super-admin module uses the same chain through `validators/adminValidators.js`, `services/adminService.js`, and `repositories/adminRepository.js`. There is exactly one `new PrismaClient()` in the codebase.
+Cross-cutting concerns live in `middleware/` (authentication, role checks, errors), `validators/` (Zod schemas and UUID params), `config/` (environment, the single shared `PrismaClient`, and the sole Razorpay SDK wrapper), `utils/` (typed HTTP errors, money and secret-redacted logs), and `jobs/` (scheduled reminders). There is exactly one `new PrismaClient()` in the codebase.
 
 The frontend uses `frontend/src/services/api.js` as the single Axios instance with the env-based base URL and auth interceptor. Feature services call that client; components and pages do not embed backend URLs or secrets. Route composition lives in `frontend/src/routes/AppRoutes.jsx`.
 
@@ -304,7 +316,7 @@ Checkout also runs under the event row lock. Capacity counts seats, not rows: on
 
 Notifications respect user preferences and suppress identical event/registration-linked messages created within a five-minute window. Notification delivery is isolated from the primary transaction so a notification failure cannot roll back a successful registration or payment. The 24-hour reminder job runs at startup and every minute, checks each user/event/type once, and catches events missed during a short restart; long outages past the reminder window are not replayed. New JWTs include a password fingerprint so changing a password invalidates previously issued tokens. Confirmation email is durable in `email_outbox`; its optional SMTP worker claims rows with `FOR UPDATE SKIP LOCKED`, so multiple workers do not send the same message twice.
 
-The optional `users.photoUrl` column is additive and server-written; upload filenames are derived from the authenticated user id and file content is checked against the declared image type. Two database-level objects are represented in checked-in migration SQL but not expressed in `schema.prisma`: the `events_capacity_check` constraint and the partial unique index used for reminder deduplication. `prisma migrate deploy` applies all eight checked-in migrations on a fresh database and is non-destructive on an existing one; avoid regenerating migrations with `prisma migrate dev` against a drifted schema unless you review the generated SQL. Migration SQL must be UTF-8 without a BOM because PostgreSQL rejects a leading byte-order mark.
+The optional `users.photoUrl` column is additive and server-written; upload filenames are derived from the authenticated user id and file content is checked against the declared image type. Two database-level objects are represented in checked-in migration SQL but not expressed in `schema.prisma`: the `events_capacity_check` constraint and the partial unique index used for reminder deduplication. `prisma migrate deploy` applies all eleven checked-in migrations on a fresh database and is non-destructive on an existing one; avoid regenerating migrations with `prisma migrate dev` against a drifted schema unless you review the generated SQL. Migration SQL must be UTF-8 without a BOM because PostgreSQL rejects a leading byte-order mark.
 
 ## Tests
 
@@ -316,7 +328,7 @@ npm test
 
 Root tests run both workspaces; `npm test` from `backend/` or `frontend/` runs only that workspace. The current suite has 86 passing tests across 14 files. It exercises authentication, role authorization, token invalidation after password changes, strict boolean/UUID/pagination validation, country-aware mobile numbers, participant input defaults, shared form validators and accessible controls, real-data dashboard analytics, event capacity edits, duplicate registration, cancellation ownership and seat release, reactivation, date/availability filtering, notifications, preferences, post-event feedback, and two simultaneous requests for the final seat. Payment coverage includes signed QR tamper rejection, signature failure, free checkout with one ticket per seat and idempotent replay, ownership checks, legacy paid-event gating, currency/refund rejection, signed webhook replay/retry, and a concurrent refund approval race. Integration tests create and clean up uniquely named records in the configured database; provider calls are stubbed only in those tests, never in application code.
 
-The production build succeeds with route-level code splitting (dashboards, forms, settings, notifications, checkout and tickets load as separate chunks). Prisma validation, client generation and migration deployment were re-run after the ticketing migration; `npm audit` previously reported 0 vulnerabilities. Earlier headless sweeps covered public, participant, organizer and admin layouts across 320–1920 px with no console errors, warnings, exceptions, rate-limit responses, or horizontal overflow; mobile layouts use a compact navbar with a slide-out menu and single-column cards/tables. Vitest uses the thread pool to avoid intermittent worker-fork crashes on Windows/OneDrive. The newly added payment pages compile in the production bundle; a live browser and Razorpay sandbox sweep still requires keys and a public webhook endpoint.
+The production build succeeds with route-level code splitting (dashboards, forms, settings, notifications, checkout and tickets load as separate chunks). Prisma validation, client generation and migration deployment were re-run after the ticketing migration; `npm audit` previously reported 0 vulnerabilities. Earlier headless sweeps covered public, participant and organizer layouts across 320–1920 px with no console errors, warnings, exceptions, rate-limit responses, or horizontal overflow; mobile layouts use a compact navbar with a slide-out menu and single-column cards/tables. Vitest uses the thread pool to avoid intermittent worker-fork crashes on Windows/OneDrive. The newly added payment pages compile in the production bundle; a live browser and Razorpay sandbox sweep still requires keys and a public webhook endpoint.
 
 ## Troubleshooting
 

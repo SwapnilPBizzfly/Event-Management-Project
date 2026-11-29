@@ -12,6 +12,19 @@ vi.mock('../../hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'participant-1', name: 'Aarav Sharma', email: 'aarav@example.test', role: 'PARTICIPANT', isActive: true } }),
 }));
 vi.mock('../../context/ToastContext', () => ({ useToast: () => vi.fn() }));
+vi.mock('../../context/ThemeContext', () => ({
+  useTheme: () => ({
+    formatDate: (value) => (value ? new Date(value).toISOString().slice(0, 10) : '—'),
+    formatDateTime: (value) => (value ? new Date(value).toISOString().slice(0, 10) : '—'),
+    formatDateParts: (value) => {
+      const date = new Date(value);
+      return {
+        day: String(date.getDate()).padStart(2, '0'),
+        month: date.toLocaleString(undefined, { month: 'short' }).toUpperCase(),
+      };
+    },
+  }),
+}));
 vi.mock('../../services/api', () => ({ api: { get: vi.fn() } }));
 vi.mock('../../services/eventService', () => ({ eventService: { list: vi.fn() } }));
 vi.mock('../../services/registrationService', () => ({ registrationService: { minePage: vi.fn(), cancel: vi.fn() } }));

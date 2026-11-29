@@ -9,6 +9,7 @@ import AttendanceOverview from '../../components/dashboard/participant/Attendanc
 import RecentNotifications from '../../components/dashboard/participant/RecentNotifications';
 import UpcomingRegistrations from '../../components/dashboard/participant/UpcomingRegistrations';
 import { useAuth } from '../../hooks/useAuth';
+import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import { api } from '../../services/api';
 import { eventService } from '../../services/eventService';
@@ -25,7 +26,6 @@ import {
 } from '../../components/common/ui';
 import { subscribeToNotifications } from '../../utils/notificationEvents';
 
-const format = (value) => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const ended = (row) => new Date(row.event.endAt || row.event.eventDate) <= new Date();
 function kind(row) {
   if (row.status === 'CANCELLED') return 'cancelled';
@@ -50,6 +50,7 @@ const FILTERS = [
 
 export default function ParticipantDashboard({ historyOnly = false, initialFilter = 'all' }) {
   const { user } = useAuth();
+  const { formatDateTime, formatDateParts } = useTheme();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const [overview, setOverview] = useState(null);
@@ -66,6 +67,7 @@ export default function ParticipantDashboard({ historyOnly = false, initialFilte
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelling, setCancelling] = useState(false);
   const filter = historyOnly ? (params.get('filter') || initialFilter) : 'all';
+  const focusedRegistrationId = historyOnly ? (params.get('registrationId') || '') : '';
 
   const loadOverview = useCallback(async () => {
     setOverviewLoading(true);
@@ -96,7 +98,7 @@ export default function ParticipantDashboard({ historyOnly = false, initialFilte
       setHistoryLoading(true);
       setHistoryError('');
       try {
-        const data = await registrationService.minePage({ q: query, page, limit: 10 });
+        const data = await registrationService.minePage({ q: query, page, limit: 10, registrationId: focusedRegistrationId });
         setHistoryRows(data.registrations);
         setPagination(data.pagination);
       } catch (error) {
@@ -106,7 +108,12 @@ export default function ParticipantDashboard({ historyOnly = false, initialFilte
       }
     }, 200);
     return () => clearTimeout(timer);
-  }, [historyOnly, query, page, refresh]);
+  }, [historyOnly, query, page, refresh, focusedRegistrationId]);
+
+  useEffect(() => {
+    if (!historyOnly || !focusedRegistrationId || historyLoading) return;
+    document.getElementById(`registration-${focusedRegistrationId}`)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  }, [historyOnly, focusedRegistrationId, historyLoading, historyRows]);
 
   async function cancel() {
     if (!cancelTarget) return;
@@ -204,7 +211,7 @@ export default function ParticipantDashboard({ historyOnly = false, initialFilte
 
       <div className="dash-subhead">
         <h2>{historyOnly ? 'Registration history' : 'Recent registrations'}</h2>
-        <Link to="/participant/profile">Profile <span aria-hidden="true">→</span></Link>
+        <Link to="/participant/account?section=profile">Account & settings <span aria-hidden="true">→</span></Link>
       </div>
       <SearchFilter
         value={query}
@@ -225,17 +232,18 @@ export default function ParticipantDashboard({ historyOnly = false, initialFilte
               cancelled: 'Cancelled',
               'event-cancelled': 'Event cancelled',
             };
+            const parts = formatDateParts(row.event.eventDate);
             return (
-              <article className="reg-row" key={row.id}>
+              <article id={`registration-${row.id}`} className={`reg-row ${focusedRegistrationId === row.id ? 'is-focused' : ''}`} key={row.id}>
                 <div className="reg-date">
-                  <strong>{new Date(row.event.eventDate).toLocaleDateString(undefined, { day: '2-digit' })}</strong>
-                  <span>{new Date(row.event.eventDate).toLocaleDateString(undefined, { month: 'short' }).toUpperCase()}</span>
+                  <strong>{parts.day}</strong>
+                  <span>{parts.month}</span>
                 </div>
                 <div className="reg-info">
                   <h3>{row.event.title}</h3>
-                  <span><CalendarDays size={14} aria-hidden="true" />{format(row.event.eventDate)}</span>
+                  <span><CalendarDays size={14} aria-hidden="true" />{formatDateTime(row.event.eventDate)}</span>
                   <span>{row.event.venueName || row.event.location}{row.event.city ? ` · ${row.event.city}` : ''}</span>
-                  <small>Registered {format(row.registeredAt)} · {row.firstName} {row.lastName} · {row.emailSnapshot}</small>
+                  <small>Registered {formatDateTime(row.registeredAt)} · {row.firstName} {row.lastName} · {row.emailSnapshot}</small>
                 </div>
                 <span className={`status ${status === 'upcoming' ? 'status-live' : status === 'cancelled' ? 'status-cancel' : ''}`}>{labels[status]}</span>
                 <Link className="btn btn-outline btn-sm" to={`/participant/events/${row.event.id}`}>Details</Link>
@@ -266,7 +274,7 @@ export default function ParticipantDashboard({ historyOnly = false, initialFilte
       <ConfirmationModal
         open={Boolean(cancelTarget)}
         title="Cancel this registration?"
-        description={cancelTarget ? `${cancelTarget.event.title} · ${format(cancelTarget.event.eventDate)}. Your seat will be released to other attendees.` : ''}
+        description={cancelTarget ? `${cancelTarget.event.title} · ${formatDateTime(cancelTarget.event.eventDate)}. Your seat will be released to other attendees.` : ''}
         confirmLabel="Cancel registration"
         danger
         busy={cancelling}

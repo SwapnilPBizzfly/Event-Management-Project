@@ -3,8 +3,10 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { api } from '../../services/api';
 import { isOrganizer } from '../../utils/roles';
+import { useTheme } from '../../context/ThemeContext';
 
 export default function GlobalSearch({ user, open, onOpenChange, inputRef }) {
+  const { formatDate } = useTheme();
   const navigate = useNavigate();
   const localRef = useRef(null);
   const field = inputRef || localRef;
@@ -28,8 +30,7 @@ export default function GlobalSearch({ user, open, onOpenChange, inputRef }) {
       { label: 'Ticket verification', path: '/organizer/tickets/verify' },
       { label: 'History', path: '/organizer/history' },
       { label: 'Notifications', path: '/organizer/notifications' },
-      { label: 'Profile', path: '/organizer/profile' },
-      { label: 'Settings', path: '/organizer/settings' },
+      { label: 'Account & settings', path: '/organizer/account' },
     ];
     return [
       { label: 'Dashboard', path: '/participant/dashboard' },
@@ -38,8 +39,7 @@ export default function GlobalSearch({ user, open, onOpenChange, inputRef }) {
       { label: 'Payments', path: '/participant/payments' },
       { label: 'My tickets', path: '/participant/tickets' },
       { label: 'Notifications', path: '/participant/notifications' },
-      { label: 'Profile', path: '/participant/profile' },
-      { label: 'Settings', path: '/participant/settings' },
+      { label: 'Account & settings', path: '/participant/account' },
     ];
   }, [user, organizer]);
   const matchingPages = pages.filter((page) => page.label.toLowerCase().includes(term.trim().toLowerCase())).slice(0, 6);
@@ -80,9 +80,9 @@ export default function GlobalSearch({ user, open, onOpenChange, inputRef }) {
             {matchingPages.map((page) => <button key={page.path} onClick={() => go(page.path)}><strong>{page.label}</strong><small>Page</small></button>)}
           </div>}
           {term.trim().length >= 2 && <div className="global-search-results">
-            {results.events.map((event) => <button key={`event-${event.id}`} onClick={() => go(eventPath(event.id))}><strong>{event.title}</strong><small>Event · {new Date(event.eventDate).toLocaleDateString()} · {event.location}</small></button>)}
+            {results.events.map((event) => <button key={`event-${event.id}`} onClick={() => go(eventPath(event.id))}><strong>{event.title}</strong><small>Event · {formatDate(event.eventDate)} · {event.location}</small></button>)}
             {results.registrations.map((row) => <button key={`registration-${row.id}`} onClick={() => go(organizer ? `/organizer/events/${row.eventId}/participants` : '/participant/registrations')}><strong>{row.event?.title || 'Event registration'}</strong><small>{organizer ? `${row.firstName || ''} ${row.lastName || ''} · ${row.emailSnapshot || ''}` : 'My registration'}</small></button>)}
-            {results.history.map((row) => <button key={`history-${row.id}`} onClick={() => go(organizer ? '/organizer/history' : '/participant/history')}><strong>{String(row.action || '').replaceAll('_', ' ')}</strong><small>{row.description} · {new Date(row.createdAt).toLocaleDateString()}</small></button>)}
+            {results.history.map((row) => <button key={`history-${row.id}`} onClick={() => go(organizer ? '/organizer/history' : '/participant/history')}><strong>{String(row.action || '').replaceAll('_', ' ')}</strong><small>{row.description} · {formatDate(row.createdAt)}</small></button>)}
             {!hasResults && <p>No matching records. Try a different search.</p>}
           </div>}
         </div>

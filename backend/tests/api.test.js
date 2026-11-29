@@ -2,6 +2,7 @@ require('../src/config/env');
 const request = require('supertest');
 const app = require('../src/app');
 const { sendDueEventReminders } = require('../src/jobs/eventReminders');
+const notificationService = require('../src/services/notificationService');
 const { prisma } = require('../src/config/prisma');
 let admin, participant, other, adminToken, token, otherToken;
 const suffix = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -270,6 +271,101 @@ describe('notification center APIs and triggers', () => {
     expect((await request(app).post('/api/notifications/bulk-read').set('Authorization', `Bearer ${token}`).send({ ids })).status).toBe(200);
   });
 
+  it('searches by related event title and participant name', async () => {
+    const event = await makeEvent(3, 'Orchid Charity Gala');
+    const registration = await request(app).post(`/api/registrations/${event.id}`).set('Authorization', `Bearer ${token}`);
+    expect(registration.status).toBe(201);
+    const notice = await prisma.notification.create({
+      data: {
+        userId: admin.id,
+        eventId: event.id,
+        registrationId: registration.body.data.registration.id,
+        type: 'REGISTRATION',
+        title: 'Manual audit',
+        message: 'Review the registration record.',
+      },
+    });
+
+    const byEvent = await request(app).get('/api/notifications').query({ q: 'orchid charity', notificationId: notice.id }).set('Authorization', `Bearer ${adminToken}`);
+    expect(byEvent.status).toBe(200);
+    expect(byEvent.body.data.notifications).toHaveLength(1);
+    expect(byEvent.body.data.notifications[0].relatedLabel).toBe('Orchid Charity Gala');
+
+    const byParticipant = await request(app).get('/api/notifications').query({ q: 'participant', notificationId: notice.id }).set('Authorization', `Bearer ${adminToken}`);
+    expect(byParticipant.status).toBe(200);
+    expect(byParticipant.body.data.notifications).toHaveLength(1);
+    expect(byParticipant.body.data.notifications[0].participantName).toBe('Participant');
+  });
+
+  it('filters by inclusive dates and separates payment notices from other system notices', async () => {
+    const notice = await prisma.notification.create({
+      data: { userId: participant.id, type: 'PAYMENT_SUCCESS', title: 'Payment received', message: 'Your order was paid.' },
+    });
+    const day = notice.createdAt.toISOString().slice(0, 10);
+    const sameDay = await request(app).get('/api/notifications').query({ from: day, to: day, notificationId: notice.id }).set('Authorization', `Bearer ${token}`);
+    expect(sameDay.status).toBe(200);
+    expect(sameDay.body.data.notifications).toHaveLength(1);
+
+    const later = new Date(notice.createdAt.getTime() + 86400000 * 2).toISOString().slice(0, 10);
+    const outside = await request(app).get('/api/notifications').query({ from: later, notificationId: notice.id }).set('Authorization', `Bearer ${token}`);
+    expect(outside.body.data.notifications).toHaveLength(0);
+
+    const payments = await request(app).get('/api/notifications').query({ category: 'PAYMENTS', notificationId: notice.id }).set('Authorization', `Bearer ${token}`);
+    expect(payments.body.data.notifications).toHaveLength(1);
+    expect(payments.body.data.notifications[0].category).toBe('PAYMENTS');
+    const other = await request(app).get('/api/notifications').query({ category: 'SYSTEM', notificationId: notice.id }).set('Authorization', `Bearer ${token}`);
+    expect(other.body.data.notifications).toHaveLength(0);
+
+    const invalidRange = await request(app).get('/api/notifications').query({ from: later, to: day }).set('Authorization', `Bearer ${token}`);
+    expect(invalidRange.status).toBe(400);
+  });
+
+  it('restricts notification and subscriber routes to the two workspace roles', async () => {
+    expect((await request(app).get('/api/notifications')).status).toBe(401);
+    expect((await request(app).get('/api/notifications').set('Authorization', `Bearer ${token}`)).status).toBe(200);
+    expect((await request(app).get('/api/notifications').set('Authorization', `Bearer ${adminToken}`)).status).toBe(200);
+    expect((await request(app).get('/api/organizer/subscribers').set('Authorization', `Bearer ${adminToken}`)).status).toBe(200);
+    expect((await request(app).get('/api/organizer/subscribers').set('Authorization', `Bearer ${token}`)).status).toBe(403);
+    expect((await request(app).post('/api/notifications/bulk-read').set('Authorization', `Bearer ${adminToken}`).send({ ids: ['not-a-uuid'] })).status).toBe(400);
+  });
+
+  it('reports skipped ids instead of touching another user’s notification in a bulk action', async () => {
+    const owned = await prisma.notification.create({ data: { userId: admin.id, type: 'SYSTEM', title: 'Bulk owned', message: 'Owned by organizer.' } });
+    const foreign = await prisma.notification.create({ data: { userId: other.id, type: 'SYSTEM', title: 'Bulk foreign', message: 'Owned by another participant.' } });
+    const response = await request(app).post('/api/notifications/bulk-read').set('Authorization', `Bearer ${adminToken}`).send({ ids: [owned.id, foreign.id, owned.id] });
+    expect(response.status).toBe(200);
+    expect(response.body.data).toMatchObject({ requested: 2, updated: 1, skipped: 1 });
+    expect((await prisma.notification.findUnique({ where: { id: foreign.id } })).readAt).toBeNull();
+  });
+
+  it('deduplicates repeated notification deliveries for the same reference', async () => {
+    const event = await makeEvent(3, 'Duplicate notice event');
+    const registration = await request(app).post(`/api/registrations/${event.id}`).set('Authorization', `Bearer ${token}`);
+    const payload = {
+      userId: admin.id,
+      eventId: event.id,
+      registrationId: registration.body.data.registration.id,
+      type: 'ATTENDANCE_UPDATE',
+      title: 'Duplicate probe',
+      message: 'The same delivery was retried.',
+    };
+    expect(await notificationService.createNotification(payload)).not.toBeNull();
+    expect(await notificationService.createNotification(payload)).toBeNull();
+    expect(await prisma.notification.count({ where: { title: 'Duplicate probe' } })).toBe(1);
+  });
+
+  it('keeps a notification readable after its linked event is deleted', async () => {
+    const event = await makeEvent(3, 'Deleted link event');
+    const notice = await prisma.notification.create({
+      data: { userId: admin.id, eventId: event.id, type: 'NEW_EVENT', title: 'Deleted event notice', message: 'This event no longer exists.' },
+    });
+    await prisma.event.delete({ where: { id: event.id } });
+    const response = await request(app).get('/api/notifications').query({ notificationId: notice.id }).set('Authorization', `Bearer ${adminToken}`);
+    expect(response.status).toBe(200);
+    expect(response.body.data.notifications[0].event).toBeNull();
+    expect(response.body.data.notifications[0].relatedLabel).toBe('');
+  });
+
   it('notifies participants about registration confirmation, attendance and unsubscription', async () => {
     const event = await makeEvent(3, 'Participant notification trigger event');
     const registration = await request(app).post(`/api/registrations/${event.id}`).set('Authorization', `Bearer ${token}`);
@@ -368,6 +464,19 @@ describe('profile photo management', () => {
       .set('Authorization', `Bearer ${token}`)
       .attach('file', Buffer.from('not an image'), { filename: 'avatar.png', contentType: 'image/png' });
     expect(invalid.status).toBe(400);
+
+    const truncated = await request(app)
+      .post('/api/profile/photo')
+      .set('Authorization', `Bearer ${token}`)
+      .attach('file', png.subarray(0, 20), { filename: 'broken.png', contentType: 'image/png' });
+    expect(truncated.status).toBe(400);
+
+    const oversized = await request(app)
+      .post('/api/profile/photo')
+      .set('Authorization', `Bearer ${token}`)
+      .attach('file', Buffer.concat([png, Buffer.alloc(2 * 1024 * 1024)]), { filename: 'huge.png', contentType: 'image/png' });
+    expect(oversized.status).toBe(400);
+    expect(oversized.body.message).toMatch(/2 MB/);
 
     const uploaded = await request(app)
       .post('/api/profile/photo')

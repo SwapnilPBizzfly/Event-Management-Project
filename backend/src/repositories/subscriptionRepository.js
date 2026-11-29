@@ -18,4 +18,11 @@ function findAll(client = prisma) {
   return client.subscription.findMany({ select: { userId: true } });
 }
 
-module.exports = { findByUser, upsert, deleteByUser, findAll };
+function findWithUsers(client = prisma) {
+  return client.subscription.findMany({
+    include: { user: { select: { id: true, name: true, email: true, createdAt: true } } },
+    orderBy: { createdAt: 'desc' },
+  });
+}
+
+module.exports = { findByUser, upsert, deleteByUser, findAll, findWithUsers };

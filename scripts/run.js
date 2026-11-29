@@ -228,6 +228,9 @@ const commands = {
   async 'db:seed:test-events'() {
     return run('db:seed:test-events', NODE, [projectPath('backend/prisma/seed-test-events.js'), ...extraArgs]);
   },
+  async 'db:seed:demo-registrations'() {
+    return run('db:seed:demo-registrations', NODE, [projectPath('scripts/seed-demo-registrations.js'), ...extraArgs]);
+  },
 };
 
 async function main() {

@@ -12,8 +12,13 @@ const { activeSeats, availableSeats } = require('../utils/capacity');
 
 function decorate(event) {
   const registrationCount = activeSeats(event.registrations);
+  const { imageFile, imageMimeType, ...safeEvent } = event;
   return {
-    ...event,
+    ...safeEvent,
+    // Only the stable public route is exposed; the generated storage name
+    // stays server-side.
+    imageUrl: imageFile ? `/api/events/${event.id}/image` : null,
+    hasImage: Boolean(imageFile),
     availableCapacity: availableSeats(event.capacity, event.registrations),
     registrationCount,
     registrations: undefined,

@@ -291,15 +291,29 @@ async function create(user, orderInput, body) {
   return checkoutView({ ...order, status: 'PENDING' }, gatewayOrder);
 }
 
-async function mine(userId, query = {}) {
-  const [orders, total] = await orderRepository.listForParticipant(userId, query);
+function latestPayment(order) {
+  return Array.isArray(order.payments) ? order.payments[0] || null : null;
+}
+
+function participantOrderView(order) {
+  const base = checkoutView(order).order;
+  const payment = latestPayment(order);
   return {
-    orders: orders.map((order) => checkoutView(order).order),
-    pagination: {
-      page: Number(query.page) || 1,
-      limit: Number(query.limit) || 10,
-      total,
-    },
+    ...base,
+    paymentDate: payment?.paidAt || payment?.verifiedAt || (order.status === 'PAID' ? order.paidAt : null),
+    paymentMethod: payment?.method || null,
+    transactionReference: payment?.gatewayPaymentId || null,
+    paymentStatus: payment?.status || null,
+  };
+}
+
+async function mine(userId, query = {}) {
+  const page = Math.max(Number(query.page) || 1, 1);
+  const limit = Math.min(Math.max(Number(query.limit) || 10, 1), 50);
+  const [orders, total] = await orderRepository.listForParticipant(userId, { ...query, page, limit });
+  return {
+    orders: orders.map(participantOrderView),
+    pagination: { page, limit, total },
   };
 }
 

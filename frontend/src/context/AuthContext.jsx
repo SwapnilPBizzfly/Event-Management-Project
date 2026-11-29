@@ -17,12 +17,24 @@ export function AuthProvider({ children }) {
       .finally(() => setLoading(false));
   }, []);
 
-  async function login(input) {
-    const result = await authService.login(input);
+  function persistSession(result) {
     localStorage.setItem('token', result.token);
     localStorage.setItem('user', JSON.stringify(result.user));
     setUser(result.user);
     return result.user;
+  }
+
+  // A password can be correct while 2FA is still required. In that case the
+  // short-lived challenge is returned to the login screen instead of being
+  // stored as a normal session.
+  async function login(input) {
+    const result = await authService.login(input);
+    if (result.requiresTwoFactor) return result;
+    return persistSession(result);
+  }
+
+  async function verifyTwoFactor(challengeToken, code) {
+    return persistSession(await authService.verifyTwoFactor(challengeToken, code));
   }
   async function register(input) {
     return authService.register({ name: input.name, email: input.email, password: input.password });
@@ -31,5 +43,5 @@ export function AuthProvider({ children }) {
     return authService.registerOrganizer({ name: input.name, email: input.email, password: input.password });
   }
   const logout = () => { localStorage.removeItem('token'); localStorage.removeItem('user'); setUser(null); };
-  return <AuthContext.Provider value={{ user, setUser, loading, login, register, registerOrganizer, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, setUser, loading, login, verifyTwoFactor, register, registerOrganizer, logout }}>{children}</AuthContext.Provider>;
 }

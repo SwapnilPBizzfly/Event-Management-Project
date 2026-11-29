@@ -8,7 +8,7 @@ import { countryFromPhone, hasError, serverErrors } from '../../utils/validation
 import { accountRole, formatDate, validateProfileDetails } from '../../utils/profileSettings';
 import { ProfileLayout } from '../../components/profile/ProfileLayout';
 import { ProfileHeader } from '../../components/profile/ProfileHeader';
-import { ProfileAvatarUpload } from '../../components/profile/ProfileAvatar';
+// Profile photo upload is handled by the top ProfileHeader avatar.
 import { ProfileInformation } from '../../components/profile/ProfileInformation';
 import { ProfileEditForm } from '../../components/profile/ProfileEditForm';
 import { OverviewGrid } from '../../components/profile/OverviewGrid';
@@ -44,10 +44,21 @@ export default function ProfilePageContent({ role: roleOverride }) {
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(null);
   const [photoError, setPhotoError] = useState('');
+  const [photoSuccess, setPhotoSuccess] = useState('');
 
   useEffect(() => {
     if (profile) setForm(formFromProfile(profile));
   }, [profile]);
+
+  // Keep AuthContext and localStorage in step with profile writes so the
+  // navbar and dashboard cards reflect the saved account immediately.
+  function syncAuth(patch) {
+    setUser((current) => {
+      const next = { ...(current || {}), ...patch };
+      try { localStorage.setItem('user', JSON.stringify(next)); } catch { /* Storage may be unavailable. */ }
+      return next;
+    });
+  }
 
   function changeField(key, value) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -88,8 +99,7 @@ export default function ProfilePageContent({ role: roleOverride }) {
     try {
       const updated = await profileSettingsService.updateProfile(payload);
       setState((current) => ({ ...current, profile: updated }));
-      setUser({ ...user, ...updated });
-      localStorage.setItem('user', JSON.stringify({ ...user, ...updated }));
+      syncAuth(updated);
       setEditing(false);
       notify('Profile changes saved.');
     } catch (requestError) {
@@ -104,14 +114,21 @@ export default function ProfilePageContent({ role: roleOverride }) {
   async function uploadPhoto(file) {
     setUploading(true);
     setPhotoError('');
+    setPhotoSuccess('');
     setProgress(0);
     try {
       await profileSettingsService.uploadPhoto(file, setProgress);
+      setState((current) => ({
+        ...current,
+        profile: current.profile ? { ...current.profile, hasPhoto: true } : current.profile,
+      }));
+      syncAuth({ hasPhoto: true, avatarVersion: Date.now() });
       photo.refresh();
-      await refresh();
+      setPhotoSuccess('Profile picture saved successfully.');
       notify('Profile photo updated.');
     } catch (requestError) {
       setPhotoError(requestError.message);
+      setPhotoSuccess('');
       notify(requestError.message, 'error');
     } finally {
       setUploading(false);
@@ -122,13 +139,20 @@ export default function ProfilePageContent({ role: roleOverride }) {
   async function removePhoto() {
     setUploading(true);
     setPhotoError('');
+    setPhotoSuccess('');
     try {
       await profileSettingsService.removePhoto();
+      setState((current) => ({
+        ...current,
+        profile: current.profile ? { ...current.profile, hasPhoto: false } : current.profile,
+      }));
+      syncAuth({ hasPhoto: false, avatarVersion: Date.now() });
       photo.clear();
-      await refresh();
+      setPhotoSuccess('Profile picture removed.');
       notify('Profile photo removed.');
     } catch (requestError) {
       setPhotoError(requestError.message);
+      setPhotoSuccess('');
       notify(requestError.message, 'error');
     } finally {
       setUploading(false);
@@ -147,11 +171,12 @@ export default function ProfilePageContent({ role: roleOverride }) {
     ['Full name', profile?.name],
     ['Email address', profile?.email],
     ['Phone number', profile?.mobile],
-    ['Date of birth', formatDate(profile?.dateOfBirth, preferences?.dateFormat, preferences?.timezone)],
+    ['Date of birth', profile?.dateOfBirth ? formatDate(profile?.dateOfBirth, preferences?.dateFormat, preferences?.timezone) : ''],
     ['City', profile?.city],
     ['State', profile?.state],
     ['Country', profile?.country],
     ['Account role', 'Participant'],
+    ['Account status', profile?.isActive === false ? 'Inactive' : 'Active'],
   ];
 
   return <ProfileLayout
@@ -159,28 +184,23 @@ export default function ProfilePageContent({ role: roleOverride }) {
     title={role === 'ORGANIZER' ? <>Organizer <em>profile.</em></> : <>Your <em>profile.</em></>}
     description="Manage your personal details, profile photo and account overview."
     loading={loading}
-    error={error || notice}
+    error={error}
     onRetry={refresh}
   >
+    {notice && <div className="profile-notice" role="alert">{notice}</div>}
     <ProfileHeader
       profile={profile}
       role={role}
       preferences={preferences}
       organization={organization}
       photoUrl={photo.url}
+      onPhotoUpload={uploadPhoto}
+      onPhotoRemove={removePhoto}
+      photoUploading={uploading}
+      photoProgress={progress}
+      photoError={photoError || photo.error}
+      photoSuccess={photoSuccess}
     />
-    <section className="dashboard-panel">
-      <div className="panel-heading"><h2>Profile picture</h2><p>A clear photo helps attendees recognise you.</p></div>
-      <ProfileAvatarUpload
-        name={profile?.name}
-        url={photo.url}
-        onUpload={uploadPhoto}
-        onRemove={removePhoto}
-        uploading={uploading}
-        progress={progress}
-        error={photoError || photo.error}
-      />
-    </section>
     {editing ? <ProfileEditForm
       role={role}
       values={form}

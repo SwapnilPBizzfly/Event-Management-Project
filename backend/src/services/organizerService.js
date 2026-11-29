@@ -4,7 +4,7 @@ const eventRepository = require('../repositories/eventRepository');
 const feedbackRepository = require('../repositories/feedbackRepository');
 const activityLogRepository = require('../repositories/activityLogRepository');
 const { httpError } = require('../utils/httpError');
-const { activeSeats, availableSeats } = require('../utils/capacity');
+const { ACTIVE_PAYMENT_STATUSES, activeSeats, availableSeats } = require('../utils/capacity');
 
 function derivedStatus(event, now = new Date()) {
   if (event.status === 'CANCELLED') return 'CANCELLED';
@@ -108,7 +108,15 @@ async function dashboard(organizer) {
   const upcoming = activeEvents.filter((event) => event.eventDate > now);
   const running = activeEvents.filter((event) => event.eventDate <= now && event.endAt && event.endAt > now);
   const ended = activeEvents.filter((event) => (event.endAt || event.eventDate) <= now);
+  const activeRegistrations = events.flatMap((event) => event.registrations)
+    .filter((registration) => ACTIVE_PAYMENT_STATUSES.has(registration.paymentStatus));
   const totalRegistrations = events.reduce((sum, event) => sum + activeSeats(event.registrations), 0);
+  // Distinct people behind the active registrations, and the subset whose
+  // registration is actually confirmed (free or paid), not merely pending.
+  const totalParticipants = new Set(activeRegistrations.map((registration) => registration.participantId)).size;
+  const successfulRegistrations = activeSeats(
+    activeRegistrations.filter((registration) => ['NOT_REQUIRED', 'PAID'].includes(registration.paymentStatus)),
+  );
   const totalAvailableSeats = upcoming.reduce(
     (sum, event) => sum + availableSeats(event.capacity, event.registrations),
     0,
@@ -126,6 +134,8 @@ async function dashboard(organizer) {
     feedbackCount,
     activityCount,
     totalRegistrations,
+    totalParticipants,
+    successfulRegistrations,
     totalAvailableSeats,
     analytics: buildAnalytics(events, now),
     events: events.map((event) => ({

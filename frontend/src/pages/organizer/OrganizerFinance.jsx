@@ -1,20 +1,21 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { CreditCard, Download, RefreshCw, ShieldAlert, TrendingUp } from 'lucide-react';
 import { paymentService } from '../../services/paymentService';
 import { useToast } from '../../context/ToastContext';
 import { FormField, LoadingState, Pagination } from '../../components/common/ui';
 import Modal from '../../components/common/Modal';
+import { useTheme } from '../../context/ThemeContext';
 
 function StatCard({ label, value, note, icon: Icon, tone = '' }) {
   return <article className={`dashboard-panel finance-stat ${tone}`}><span className="finance-stat-icon"><Icon size={19}/></span><div><span>{label}</span><strong>{value ?? '—'}</strong><small>{note}</small></div></article>;
 }
 
-const money = (value) => `INR ${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
-const format = (value) => value ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—';
-
 export default function OrganizerFinance() {
   const notify = useToast();
+  const { formatCurrency: money, formatDateTime: format } = useTheme();
+  const [searchParams] = useSearchParams();
+  const focusedOrderId = searchParams.get('orderId') || '';
   const [analytics, setAnalytics] = useState(null);
   const [orders, setOrders] = useState({ orders: [], pagination: { page: 1, limit: 10, total: 0 } });
   const [payments, setPayments] = useState([]);
@@ -30,10 +31,13 @@ export default function OrganizerFinance() {
     setLoading(true);
     setError('');
     try {
+      // The UI's "All statuses" option is represented by an empty string in
+      // the payments API validator; sending the literal "ALL" returns HTTP 400.
+      const queryStatus = status === 'ALL' ? '' : status;
       const [summary, orderData, paymentData] = await Promise.all([
         paymentService.organizerAnalytics(),
-        paymentService.organizerOrders({ page, limit: 10, status }),
-        paymentService.organizerPayments({ status, limit: 100 }),
+        paymentService.organizerOrders({ page, limit: 10, status: queryStatus }),
+        paymentService.organizerPayments({ status: queryStatus, limit: 100 }),
       ]);
       setAnalytics(summary);
       setOrders(orderData);
@@ -44,6 +48,10 @@ export default function OrganizerFinance() {
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => { setPage(1); }, [status]);
+  useEffect(() => {
+    if (!focusedOrderId || loading) return;
+    document.getElementById(`order-${focusedOrderId}`)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  }, [focusedOrderId, loading, orders]);
 
   async function submitRefund(event) {
     event.preventDefault();
@@ -61,6 +69,10 @@ export default function OrganizerFinance() {
 
   if (loading && !analytics) return <main className="page-shell"><LoadingState label="Loading finance overview…"/></main>;
 
+  const visibleOrders = focusedOrderId
+    ? orders.orders.filter((row) => row.id === focusedOrderId || row.orderNumber === focusedOrderId)
+    : orders.orders;
+
   return <main className="page-shell finance-page">
     <header className="dash-head"><div><div className="eyebrow dark-eyebrow">ORGANIZER FINANCE</div><h1>Payments & orders</h1><p>Live collection, payment status, and refunds across your events.</p></div><button className="btn btn-outline" onClick={load}><RefreshCw size={15}/> Refresh</button></header>
     {error && <div className="notice notice-error" role="alert">{error}</div>}
@@ -73,7 +85,7 @@ export default function OrganizerFinance() {
       <StatCard label="Refunded" value={money(analytics?.refundAmount)} note="Processed refunds" icon={CreditCard} tone="mint"/>
     </section>
     <section className="dashboard-panel"><div className="panel-heading"><div><span className="eyebrow dark-eyebrow">ORDERS</span><h2>Registration orders</h2></div><label>Status<select value={status} onChange={(event) => setStatus(event.target.value)}><option value="ALL">All statuses</option>{['CREATED','PENDING','PAID','FAILED','CANCELLED','EXPIRED','REFUNDED'].map((item) => <option key={item} value={item}>{item.toLowerCase()}</option>)}</select></label></div>
-      {loading ? <LoadingState label="Loading orders…"/> : <div className="table-scroll"><table className="data-table"><thead><tr><th>Order</th><th>Event</th><th>Ticket</th><th>Amount</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead><tbody>{orders.orders.map((row) => <tr key={row.id}>
+      {loading ? <LoadingState label="Loading orders…"/> : <div className="table-scroll"><table className="data-table"><thead><tr><th>Order</th><th>Event</th><th>Ticket</th><th>Amount</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead><tbody>{visibleOrders.map((row) => <tr id={`order-${row.id}`} className={focusedOrderId === row.id ? 'is-focused' : ''} key={row.id}>
         <td><strong>{row.orderNumber}</strong></td>
         <td>{row.eventTitle}</td>
         <td>{row.ticketType || 'Ticket'} × {row.quantity}</td>
@@ -81,7 +93,7 @@ export default function OrganizerFinance() {
         <td><span className="status">{row.status.toLowerCase()}</span></td>
         <td>{format(row.expiresAt)}</td>
         <td>{row.status === 'PAID' && <button className="btn btn-outline btn-sm" onClick={() => { setRefundTarget(row); setReason(''); }}>Refund</button>}</td>
-      </tr>)}</tbody></table>{!orders.orders.length && <p className="muted-copy">No orders match this filter.</p>}</div>}
+      </tr>)}</tbody></table>{!visibleOrders.length && <p className="muted-copy">No orders match this filter.</p>}</div>}
       <Pagination page={orders.pagination.page} pages={Math.ceil((orders.pagination.total || 0) / (orders.pagination.limit || 10))} total={orders.pagination.total} limit={orders.pagination.limit} onPage={setPage}/>
     </section>
     <section className="dashboard-panel"><div className="panel-heading"><div><span className="eyebrow dark-eyebrow">GATEWAY TRANSACTIONS</span><h2>Payment attempts</h2></div></div>

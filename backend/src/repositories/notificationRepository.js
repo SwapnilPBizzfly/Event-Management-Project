@@ -19,7 +19,19 @@ function list(userId, where, orderBy, skip, take) {
     where,
     include: {
       event: { select: { id: true, title: true, eventDate: true, venueName: true, location: true, status: true } },
-      registration: { select: { id: true, status: true, eventId: true } },
+      registration: {
+        select: {
+          id: true,
+          status: true,
+          eventId: true,
+          participantId: true,
+          firstName: true,
+          lastName: true,
+          emailSnapshot: true,
+          participant: { select: { id: true, name: true, email: true } },
+        },
+      },
+      order: { select: { id: true, status: true, orderNumber: true, eventId: true, participantId: true } },
     },
     orderBy,
     skip,

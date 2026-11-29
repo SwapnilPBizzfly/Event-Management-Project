@@ -17,7 +17,7 @@ export function OrganizationPanel({ organization, logoUrl = '' }) {
       <h2>Organization information</h2>
       <p>Details participants see when they discover your events.</p>
       <div className="profile-card-actions">
-        <Link className="btn btn-outline btn-sm" to="/organizer/settings?section=organization">Manage in settings</Link>
+        <Link className="btn btn-outline btn-sm" to="/organizer/account?section=organization">Manage in account settings</Link>
       </div>
     </div>
     <div className="organization-profile-head">

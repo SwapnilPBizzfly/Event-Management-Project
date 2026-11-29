@@ -8,4 +8,12 @@ export const eventService = {
   async remove(id) { return (await api.delete(`/events/${id}`)).data; },
   async cancel(id) { return (await api.patch(`/events/${id}/cancel`)).data; },
   async attendees(id, params = {}) { return (await api.get(`/events/${id}/registrations`, { params })).data.data; },
+
+  // Full Create Event wizard endpoints. FormData is passed through untouched
+  // so Axios can set the multipart boundary automatically.
+  async createDetailed(payload) { return (await api.post('/organizer/events', payload)).data.data.event; },
+  async getDetailed(id) { return (await api.get(`/organizer/events/${id}`)).data.data.event; },
+  async updateDetailed(id, payload) { return (await api.put(`/organizer/events/${id}`, payload)).data.data.event; },
+  async removeDetailed(id) { return (await api.delete(`/organizer/events/${id}`)).data; },
+  publicImageUrl(id) { return `${api.defaults.baseURL}/events/${id}/image`; },
 };

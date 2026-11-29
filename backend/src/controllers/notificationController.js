@@ -58,8 +58,8 @@ async function remove(req, res, next) {
 
 async function bulkRead(req, res, next) {
   try {
-    const count = await notificationService.bulkRead(req.user.id, bulkIdsSchema.parse(req.body || {}).ids);
-    res.json({ success: true, data: { updated: count } });
+    const result = await notificationService.bulkRead(req.user.id, bulkIdsSchema.parse(req.body || {}).ids);
+    res.json({ success: true, data: { updated: result.affected, requested: result.requested, skipped: result.skipped } });
   } catch (error) {
     next(error);
   }
@@ -67,8 +67,8 @@ async function bulkRead(req, res, next) {
 
 async function bulkDelete(req, res, next) {
   try {
-    const count = await notificationService.bulkDelete(req.user.id, bulkIdsSchema.parse(req.body || {}).ids);
-    res.json({ success: true, data: { deleted: count } });
+    const result = await notificationService.bulkDelete(req.user.id, bulkIdsSchema.parse(req.body || {}).ids);
+    res.json({ success: true, data: { deleted: result.affected, requested: result.requested, skipped: result.skipped } });
   } catch (error) {
     next(error);
   }

@@ -6,6 +6,7 @@ import { registrationService } from '../../services/registrationService';
 import { paymentService } from '../../services/paymentService';
 import { feedbackService } from '../../services/feedbackService';
 import { useAuth } from '../../hooks/useAuth';
+import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import Footer from '../../components/common/Footer';
 import Modal from '../../components/common/Modal';
@@ -14,12 +15,12 @@ import { CharacterCounter, PhoneInput } from '../../components/common/FormContro
 import { countryFromPhone, hasError, serverErrors, validateFeedback, validateRegistration } from '../../utils/validation';
 import { isOrganizer } from '../../utils/roles';
 
-const date = (value) => value ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Not specified';
 const blank = { firstName: '', lastName: '', email: '', mobile: '', country: 'US', gender: '', organization: '', designation: '', specialRequirements: '' };
 
 export default function ParticipantEventDetails() {
   const { id } = useParams();
   const { user } = useAuth();
+  const { formatDateTime: date, formatCurrency, formatTime } = useTheme();
   const toast = useToast();
   const [event, setEvent] = useState(null);
   const [registration, setRegistration] = useState(null);
@@ -153,7 +154,7 @@ export default function ParticipantEventDetails() {
         {event.eventType && <span className="status">{event.eventType}</span>}
         <p className="detail-desc">{event.description}</p>
         <div className="detail-facts">
-          <div><CalendarDays/><span><small>DATE AND TIME</small>{date(event.eventDate)}{event.endAt && <> – {new Date(event.endAt).toLocaleTimeString(undefined, { timeStyle: 'short' })}</>}</span></div>
+          <div><CalendarDays/><span><small>DATE AND TIME</small>{date(event.eventDate)}{event.endAt && <> – {formatTime(event.endAt)}</>}</span></div>
           <div><MapPin/><span><small>VENUE</small>{event.venueName || event.location}{event.city ? `, ${event.city}` : ''}</span></div>
           <div><Users/><span><small>CAPACITY</small>{event.registrationCount ?? 0} registered · {event.availableCapacity ?? event.capacity} seats available</span></div>
         </div>
@@ -174,7 +175,7 @@ export default function ParticipantEventDetails() {
         <h2>{event.status === 'CANCELLED' ? 'Cancelled' : 'Save your spot.'}</h2>
         <p>{eligibility.reason}</p>
         {tickets.length > 0 && <div className="event-ticket-list">
-          {tickets.map((ticket) => <div key={ticket.id}><span>{ticket.name}{ticket.description && <small>{ticket.description}</small>}</span><strong>{Number(ticket.effectivePrice) === 0 ? 'Free' : `₹${Number(ticket.effectivePrice).toFixed(2)}`}</strong></div>)}
+          {tickets.map((ticket) => <div key={ticket.id}><span>{ticket.name}{ticket.description && <small>{ticket.description}</small>}</span><strong>{Number(ticket.effectivePrice) === 0 ? 'Free' : formatCurrency(ticket.effectivePrice)}</strong></div>)}
         </div>}
         {event.collectMoney && !tickets.length && <div className="notice"><strong>Amount per person: {event.amountPerPerson}</strong><br/>Payment is collected at the event venue.</div>}
         {event.reminderEnabled && <p>A reminder will be sent 24 hours before the event.</p>}

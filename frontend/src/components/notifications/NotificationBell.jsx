@@ -99,7 +99,13 @@ export default function NotificationBell({ user, onOpen }) {
   const openNotification = (item) => {
     void markRead(item);
     close();
-    navigate(notificationDestination(item, { organizer, basePath: notificationPath }));
+    const destination = notificationDestination(item, { organizer, basePath: notificationPath });
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (destination === current) {
+      window.dispatchEvent(new window.CustomEvent('eventora:focus-notification', { detail: { id: item.id } }));
+      return;
+    }
+    navigate(destination);
   };
 
   if (!user) return null;

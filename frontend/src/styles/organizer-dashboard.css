@@ -1,6 +1,10 @@
 /* Organizer dashboard — scoped refinements on top of the shared design tokens.
    Imported by the organizer dashboard chunk so participant screens stay untouched. */
 
+.manage-events-created { display: inline-flex; align-items: center; gap: 6px; }
+.manage-events-created svg { color: var(--accent-text); flex: 0 0 auto; }
+.manage-events-created a { color: var(--accent-text); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+
 .organizer-page .dashboard-heading { margin-bottom: 18px; }
 .organizer-page .dashboard-heading h1 { font-size: clamp(30px, 3vw, 40px); letter-spacing: -0.035em; }
 .organizer-page .dashboard-heading p { color: var(--text-secondary); font-size: 12px; }
@@ -18,9 +22,9 @@
 .profile-card-avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .account-status.is-inactive i { background: var(--danger); }
 
-/* Five KPI tiles: consistent size, amber accent, clear hierarchy */
+/* KPI tiles: consistent size, amber accent, clear hierarchy */
 .organizer-stats {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 18px;
 }
@@ -64,6 +68,23 @@
 }
 .organizer-stat-card small { color: var(--text-secondary); font-size: 11px; }
 
+/* Finance snapshot — values always come from /payments/organizer/analytics. */
+.snapshot-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.snapshot-item {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+}
+.snapshot-item span { color: var(--text-secondary); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; }
+.snapshot-item strong { color: var(--text-primary); font-size: 18px; font-variant-numeric: tabular-nums; }
+
 /* Recent activity summary */
 .dashboard-workspace .organizer-activity-card { margin-bottom: 18px; }
 .organizer-panel-link { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-text); font-size: 11px; font-weight: 700; }
@@ -100,7 +121,7 @@
 /* Loading skeleton */
 .organizer-dashboard-skeleton {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 18px;
 }
@@ -108,6 +129,7 @@
 
 @media (max-width: 1280px) {
   .organizer-stats, .organizer-dashboard-skeleton { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .snapshot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 900px) {
   .organizer-stats, .organizer-dashboard-skeleton { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -116,6 +138,22 @@
 @media (max-width: 520px) {
   .organizer-page .dashboard-heading h1 { font-size: 28px; }
   .organizer-stats, .organizer-dashboard-skeleton { grid-template-columns: 1fr; gap: 10px; }
+  .snapshot-grid { grid-template-columns: 1fr; }
   .dashboard-workspace .organizer-stats .organizer-stat-card { min-height: 0; padding: 14px; }
   .organizer-activity-highlight time { margin-left: 0; }
+}
+
+/* Focused rows from notification navigation */
+tr.is-focused, .reg-row.is-focused { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+
+/* Subscriber module opened by subscription notifications */
+.subscriber-panel { margin-top: 18px; }
+.subscriber-list { display: grid; gap: 8px; padding: 14px; }
+.subscriber-row { display: flex; align-items: center; gap: 11px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-card); }
+.subscriber-row > div { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.subscriber-row strong { font-size: 12px; }
+.subscriber-row small { display: inline-flex; align-items: center; gap: 5px; color: var(--text-muted); font-size: 10px; }
+@media (max-width: 620px) {
+  .subscriber-row { flex-wrap: wrap; }
+  .subscriber-row > small { width: 100%; padding-left: 42px; }
 }

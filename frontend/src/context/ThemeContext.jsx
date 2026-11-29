@@ -1,11 +1,19 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { api } from '../services/api';
+import { SIDEBAR_STORAGE_KEY } from '../components/navigation/navConfig';
+import { formatDate } from '../utils/profileSettings';
 
 const ThemeContext = createContext(null);
 const STORAGE_KEY = 'gather-theme';
 const SYNC_PREFIX = 'gather-theme-synced:';
 const VALID_THEMES = ['light', 'dark', 'system'];
+const ACCOUNT_PREFERENCE_FIELDS = ['language', 'timezone', 'dateFormat', 'timeFormat', 'currency', 'sidebarCollapsed'];
+const DEFAULT_ACCOUNT_PREFERENCES = {
+  language: 'en', timezone: 'UTC', dateFormat: 'DD/MM/YYYY', timeFormat: '24h',
+  currency: 'INR', sidebarCollapsed: false,
+};
+const LOCALES = { en: 'en-IN', hi: 'hi-IN', mr: 'mr-IN' };
 
 function storedTheme() {
   try {
@@ -22,6 +30,18 @@ function safeStoredTheme() {
 
 function hasToken() {
   try { return Boolean(localStorage.getItem('token')); } catch { return false; }
+}
+
+function storedSidebarCollapsed() {
+  try { return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1'; } catch { return false; }
+}
+
+function accountPreferencesFrom(payload = {}) {
+  const next = { ...DEFAULT_ACCOUNT_PREFERENCES };
+  for (const field of ACCOUNT_PREFERENCE_FIELDS) {
+    if (payload[field] !== undefined && payload[field] !== null) next[field] = payload[field];
+  }
+  return next;
 }
 
 function syncMarker(userId) {
@@ -50,6 +70,8 @@ export function ThemeProvider({ children }) {
   const [choice, setChoice] = useState(storedTheme);
   const [theme, setThemeState] = useState(() => resolveTheme(storedTheme()));
   const [compact, setCompact] = useState(false);
+  const [preferences, setPreferences] = useState(DEFAULT_ACCOUNT_PREFERENCES);
+  const [sidebarCollapsed, setSidebarCollapsedState] = useState(storedSidebarCollapsed);
   const [saving, setSaving] = useState(false);
   const choiceRef = useRef(choice);
   const savingRef = useRef(false);
@@ -80,6 +102,12 @@ export function ThemeProvider({ children }) {
   useLayoutEffect(() => {
     document.documentElement.classList.toggle('compact-layout', compact);
   }, [compact]);
+
+  useLayoutEffect(() => {
+    try {
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarCollapsed ? '1' : '0');
+    } catch { /* Storage can be blocked. */ }
+  }, [sidebarCollapsed]);
 
   // Follow the operating system while the user's choice is `system`.
   useEffect(() => {
@@ -120,12 +148,16 @@ export function ThemeProvider({ children }) {
 
     api.get('/settings/preferences')
       .then(async (response) => {
-        const preferences = response.data?.data || {};
-        let value = preferences.theme;
+        const payload = response.data?.data || {};
+        setPreferences(accountPreferencesFrom(payload));
+        if (typeof payload.sidebarCollapsed === 'boolean') {
+          setSidebarCollapsedState(payload.sidebarCollapsed);
+        }
+        let value = payload.theme;
         if (!VALID_THEMES.includes(value)) return;
 
-        if (typeof preferences.compactLayout === 'boolean') {
-          setCompact(preferences.compactLayout);
+        if (typeof payload.compactLayout === 'boolean') {
+          setCompact(payload.compactLayout);
         }
 
         if (!syncMarker(userId) && value === 'light' && safeStoredTheme() === 'dark') {
@@ -184,7 +216,64 @@ export function ThemeProvider({ children }) {
     }
   }, [theme, user]);
 
-  return <ThemeContext.Provider value={{ theme, choice, compact, toggleTheme, syncTheme, syncCompact, saving }}>{children}</ThemeContext.Provider>;
+  const syncPreferences = useCallback((updated = {}) => {
+    if (!updated || typeof updated !== 'object') return;
+    setPreferences((current) => ({ ...current, ...accountPreferencesFrom({ ...current, ...updated }) }));
+    if (VALID_THEMES.includes(updated.theme)) syncTheme(updated.theme);
+    if (typeof updated.compactLayout === 'boolean') syncCompact(updated.compactLayout);
+    if (typeof updated.sidebarCollapsed === 'boolean') setSidebarCollapsedState(updated.sidebarCollapsed);
+  }, [syncTheme, syncCompact]);
+
+  const setSidebarCollapsed = useCallback((value) => {
+    const next = Boolean(value);
+    setSidebarCollapsedState(next);
+    if (user && hasToken()) {
+      api.put('/settings/preferences', { sidebarCollapsed: next }).catch(() => {});
+    }
+  }, [user]);
+
+  const locale = LOCALES[preferences.language] || LOCALES.en;
+  const dateStyle = preferences.dateFormat || DEFAULT_ACCOUNT_PREFERENCES.dateFormat;
+  const timeZone = preferences.timezone || DEFAULT_ACCOUNT_PREFERENCES.timezone;
+
+  const formatDateValue = useCallback((value) => formatDate(value, dateStyle, timeZone), [dateStyle, timeZone]);
+  const formatTime = useCallback((value) => {
+    if (!value) return '—';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '—';
+    return new Intl.DateTimeFormat(locale, {
+      hour: '2-digit', minute: '2-digit', hour12: preferences.timeFormat === '12h', timeZone,
+    }).format(date);
+  }, [locale, preferences.timeFormat, timeZone]);
+  const formatDateTime = useCallback((value) => {
+    if (!value) return '—';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '—';
+    return `${formatDateValue(value)} · ${formatTime(value)}`;
+  }, [formatDateValue, formatTime]);
+  const formatDateParts = useCallback((value) => {
+    if (!value) return { day: '—', month: '' };
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return { day: '—', month: '' };
+    const parts = new Intl.DateTimeFormat(locale, {
+      day: '2-digit', month: 'short', timeZone,
+    }).formatToParts(date).reduce((result, part) => ({ ...result, [part.type]: part.value }), {});
+    return { day: parts.day || '—', month: (parts.month || '').toUpperCase() };
+  }, [locale, timeZone]);
+  const formatCurrency = useCallback((value, currency) => {
+    const code = currency || preferences.currency || DEFAULT_ACCOUNT_PREFERENCES.currency;
+    return new Intl.NumberFormat(locale, {
+      style: 'currency', currency: code, maximumFractionDigits: 2,
+    }).format(Number(value) || 0);
+  }, [locale, preferences.currency]);
+
+  return <ThemeContext.Provider value={{
+    theme, choice, compact, saving, preferences,
+    sidebarCollapsed, setSidebarCollapsed,
+    toggleTheme, syncTheme, syncCompact, syncPreferences,
+    locale, timeZone,
+    formatDate: formatDateValue, formatTime, formatDateTime, formatDateParts, formatCurrency,
+  }}>{children}</ThemeContext.Provider>;
 }
 
 export function useTheme() {

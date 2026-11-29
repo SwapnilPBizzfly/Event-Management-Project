@@ -17,16 +17,33 @@ const { derivedStatus } = require('./organizerService');
 const { isOrganizer } = require('../utils/roles');
 
 // Organizer authorization goes through the shared two-role helper.
-const organizerProfileFields = ['designation', 'location'];
+const commonProfileFields = ['bio'];
+const organizerProfileFields = ['designation', 'location', 'website', 'linkedinUrl', 'twitterUrl', 'instagramUrl', 'facebookUrl'];
 const participantProfileFields = ['dateOfBirth', 'city', 'state', 'countryName'];
-const profileWriteDenyList = ['role', 'isActive', 'email', 'password', 'photoUrl', 'organizerStatus', 'organizerApprovedAt', 'organizerApprovedById', 'id', 'userId'];
+const profileWriteDenyList = ['role', 'isActive', 'email', 'password', 'photoUrl', 'twoFactorSecret', 'twoFactorEnabledAt', 'organizerStatus', 'organizerApprovedAt', 'organizerApprovedById', 'id', 'userId'];
 
 const booleanPreferenceFields = [
-  'compactLayout', 'emailNotifications', 'inAppNotifications', 'notifyEvents',
+  'compactLayout', 'sidebarCollapsed', 'emailNotifications', 'inAppNotifications', 'notifyEvents',
   'notifyRegistrations', 'notifyReminders', 'notifySystem', 'paymentNotifications',
   'securityAlerts', 'promotionalAnnouncements', 'dataProcessingConsent',
   'accountClosureRequested', 'registrationAutoConfirm', 'registrationOpen',
   'payoutEnabled', 'transactionAlerts', 'registrationConfirmations', 'ticketNotifications',
+  'registrationConfirmation', 'eventUpdates', 'eventCancellation', 'eventReminders',
+  'upcomingEventReminders', 'ticketConfirmation', 'ticketUpdates', 'ticketCancellation',
+  'paymentSuccessful', 'paymentFailed', 'refundUpdates', 'loginAlerts',
+  'importantAnnouncements',
+  'eventsEmail', 'eventsInApp', 'ticketsEmail', 'ticketsInApp',
+  'paymentsEmail', 'paymentsInApp', 'accountEmail', 'accountInApp',
+  'remindersEmail', 'remindersInApp', 'promotionsEmail', 'promotionsInApp',
+  'transactionalEmail', 'transactionalInApp', 'securityEmail', 'securityInApp',
+];
+
+// These notices are contractual/security critical. They are always stored as
+// enabled regardless of what a preference form submits.
+const mandatoryPreferenceFields = [
+  'transactionalEmail', 'transactionalInApp', 'securityEmail', 'securityInApp',
+  'registrationConfirmation', 'ticketConfirmation', 'paymentSuccessful',
+  'paymentFailed', 'refundUpdates', 'loginAlerts',
 ];
 const organizerPreferenceFields = [
   'defaultEventCategory', 'defaultEventVisibility', 'registrationAutoConfirm',
@@ -42,6 +59,9 @@ const preferenceDefaults = {
   language: 'en',
   timezone: 'UTC',
   dateFormat: 'DD/MM/YYYY',
+  timeFormat: '12h',
+  currency: 'INR',
+  sidebarCollapsed: false,
   emailNotifications: true,
   inAppNotifications: true,
   notifyEvents: true,
@@ -70,6 +90,35 @@ const preferenceDefaults = {
   preferredLocations: null,
   registrationConfirmations: true,
   ticketNotifications: true,
+  registrationConfirmation: true,
+  eventUpdates: true,
+  eventCancellation: true,
+  eventReminders: true,
+  upcomingEventReminders: true,
+  ticketConfirmation: true,
+  ticketUpdates: true,
+  ticketCancellation: true,
+  paymentSuccessful: true,
+  paymentFailed: true,
+  refundUpdates: true,
+  loginAlerts: true,
+  importantAnnouncements: false,
+  eventsEmail: true,
+  eventsInApp: true,
+  ticketsEmail: true,
+  ticketsInApp: true,
+  paymentsEmail: true,
+  paymentsInApp: true,
+  accountEmail: true,
+  accountInApp: true,
+  remindersEmail: true,
+  remindersInApp: true,
+  promotionsEmail: false,
+  promotionsInApp: false,
+  transactionalEmail: true,
+  transactionalInApp: true,
+  securityEmail: true,
+  securityInApp: true,
 };
 const preferenceFields = Object.keys(preferenceDefaults);
 const preferenceWriteDenyList = ['role', 'userId', 'id', 'updatedAt'];
@@ -323,12 +372,18 @@ async function unsubscribe(user) {
 async function getProfile(user) {
   const profile = await userRepository.findProfileById(user.id);
   if (!profile) return null;
-  const { photoUrl, dateOfBirth, ...safeProfile } = profile;
+  const { photoUrl, dateOfBirth, twoFactorEnabledAt, ...safeProfile } = profile;
   return {
     ...safeProfile,
     dateOfBirth: dateOfBirth ? dateOfBirth.toISOString().slice(0, 10) : null,
     roleLabel: isOrganizer(user.role) ? 'Organizer' : 'Participant',
     hasPhoto: Boolean(photoUrl),
+    twoFactorEnabled: Boolean(twoFactorEnabledAt),
+    verification: {
+      email: Boolean(profile.emailVerifiedAt),
+      phone: Boolean(profile.phoneVerifiedAt),
+      twoFactor: Boolean(twoFactorEnabledAt),
+    },
   };
 }
 
@@ -357,6 +412,9 @@ async function updateProfile(user, body) {
   }
 
   const data = { name: name.trim(), mobile: mobile?.trim() || null };
+  for (const field of commonProfileFields) {
+    if (input[field] !== undefined) data[field] = input[field];
+  }
   for (const field of organizerFields) data[field] = input[field];
   for (const field of participantFields) {
     if (field === 'dateOfBirth') {
@@ -444,10 +502,35 @@ async function changePassword(user, body) {
   if (!stored || !(await bcrypt.compare(currentPassword, stored.password))) {
     throw httpError(400, 'Your current password is incorrect.');
   }
-  if (await bcrypt.compare(newPassword, stored.password)) {
-    throw httpError(400, 'Choose a password different from your current one.');
+  const history = await prisma.passwordHistory.findMany({
+    where: { userId: user.id },
+    orderBy: { createdAt: 'desc' },
+    take: 5,
+    select: { passwordHash: true },
+  });
+  for (const hash of [stored.password, ...history.map((row) => row.passwordHash)]) {
+    if (await bcrypt.compare(newPassword, hash)) {
+      throw httpError(400, 'Choose a password you have not used recently.');
+    }
   }
-  await userRepository.update(user.id, { password: await bcrypt.hash(newPassword, 12) });
+  const passwordHash = await bcrypt.hash(newPassword, 12);
+  await prisma.$transaction(async (tx) => {
+    await userRepository.update(user.id, { password: passwordHash }, tx);
+    // Keep the outgoing hash as well as the new one so an immediate switch
+    // back to the previous password is rejected on the next change.
+    await tx.passwordHistory.createMany({
+      data: [
+        { userId: user.id, passwordHash: stored.password },
+        { userId: user.id, passwordHash },
+      ],
+    });
+    // Every existing token carries the old password fingerprint, so all
+    // sessions are revoked explicitly as well as being rejected by auth.
+    await tx.userSession.updateMany({
+      where: { userId: user.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  });
 }
 
 const preferenceView = (preferences) => Object.fromEntries(
@@ -478,12 +561,20 @@ async function updatePreferences(user, body) {
   const data = {};
   for (const field of preferenceFields) {
     if (input[field] === undefined) continue;
-    const value = input[field];
+    const submitted = input[field];
+    const value = mandatoryPreferenceFields.includes(field) ? true : submitted;
     if (booleanPreferenceFields.includes(field) && typeof value !== 'boolean') {
       throw httpError(400, `${field} must be true or false.`);
     }
     if (field === 'reminderLeadHours' && (!Number.isInteger(value) || value < 1 || value > 168)) {
       throw httpError(400, 'Reminder lead time must be between 1 and 168 hours.');
+    }
+    if (field === 'timezone' && typeof value === 'string') {
+      try {
+        new Intl.DateTimeFormat('en', { timeZone: value });
+      } catch {
+        throw httpError(400, 'Choose a valid IANA timezone.');
+      }
     }
     data[field] = value;
   }
@@ -553,6 +644,19 @@ async function updateAttendance(user, params, body) {
   });
 }
 
+async function subscribers(user) {
+  if (!isOrganizer(user?.role)) throw httpError(403, 'Only organizers can view subscribers');
+  const rows = await subscriptionRepository.findWithUsers();
+  return {
+    subscribers: rows.map((row) => ({
+      userId: row.userId,
+      name: row.user?.name || 'Participant',
+      email: row.user?.email || '',
+      subscribedAt: row.createdAt,
+    })),
+  };
+}
+
 module.exports = {
   search,
   participantDashboard,
@@ -560,6 +664,7 @@ module.exports = {
   getSubscription,
   subscribe,
   unsubscribe,
+  subscribers,
   getProfile,
   updateProfile,
   getProfileOverview,

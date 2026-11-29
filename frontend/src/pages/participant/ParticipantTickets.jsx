@@ -2,11 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Download, QrCode, Ticket as TicketIcon } from 'lucide-react';
 import { paymentService, safeDownload } from '../../services/paymentService';
+import { useTheme } from '../../context/ThemeContext';
 import { LoadingState } from '../../components/common/ui';
 
-const format = (value) => value ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—';
-
 export default function ParticipantTickets() {
+  const { formatDateTime: format } = useTheme();
   const [params] = useSearchParams();
   const highlight = params.get('highlight');
   const [tickets, setTickets] = useState([]);

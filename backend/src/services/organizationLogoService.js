@@ -7,6 +7,7 @@ const formidable = require('formidable').formidable;
 const organizationRepository = require('../repositories/organizationRepository');
 const { isOrganizer } = require('../utils/roles');
 const { httpError } = require('../utils/httpError');
+const { validateImageBuffer } = require('../utils/imageValidation');
 
 const MAX_SIZE = 2 * 1024 * 1024;
 const ALLOWED = new Map([
@@ -17,24 +18,6 @@ const ALLOWED = new Map([
 const MIME_TYPES = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 const UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR || path.resolve(__dirname, '..', '..', 'uploads'), 'organizations');
 const STORED_NAME = /^[0-9a-f-]{36}\.(png|jpg|webp)$/i;
-
-function imageExtension(header = Buffer.alloc(0)) {
-  if (header.length >= 8 && header.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
-  if (header.length >= 3 && header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff) return 'jpg';
-  if (header.length >= 12 && header.subarray(0, 4).toString() === 'RIFF' && header.subarray(8, 12).toString() === 'WEBP') return 'webp';
-  return null;
-}
-
-async function readHeader(filePath) {
-  const handle = await fs.open(filePath, 'r');
-  try {
-    const buffer = Buffer.alloc(12);
-    const { bytesRead } = await handle.read(buffer, 0, 12, 0);
-    return buffer.subarray(0, bytesRead);
-  } finally {
-    await handle.close();
-  }
-}
 
 function parseMultipart(req) {
   const form = formidable({
@@ -48,7 +31,7 @@ function parseMultipart(req) {
   return new Promise((resolve, reject) => {
     form.parse(req, (error, _fields, files) => {
       if (error) {
-        const tooLarge = /maxFileSize|file size|too large/i.test(error.message || '');
+        const tooLarge = /maxFileSize|maxTotalFileSize|file size|too large|exceed/i.test(error.message || '');
         reject(httpError(400, tooLarge ? 'Logo must be 2 MB or smaller.' : 'Upload a valid PNG, JPEG or WebP image.'));
         return;
       }
@@ -74,10 +57,9 @@ async function save(user, req) {
 
   let destination = null;
   try {
-    const actualExtension = imageExtension(await readHeader(file.filepath));
-    if (!actualExtension || actualExtension !== ALLOWED.get(declaredType)) {
-      throw httpError(400, 'The file content does not match its declared image type.');
-    }
+    const bytes = await fs.readFile(file.filepath);
+    if (bytes.length > MAX_SIZE) throw httpError(400, 'Logo must be 2 MB or smaller.');
+    const { extension: actualExtension } = validateImageBuffer(bytes, ALLOWED.get(declaredType));
 
     await fs.mkdir(UPLOAD_DIR, { recursive: true });
     const storedName = `${userId}.${actualExtension}`;

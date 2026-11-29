@@ -1,5 +1,5 @@
 ﻿import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Activity, ArrowRight, CalendarClock, CalendarDays, CheckCircle2, MessageSquareText, Plus, Search, Ticket, Trash2, Users } from 'lucide-react';
 import { eventService } from '../../services/eventService';
 import { organizerService } from '../../services/organizerService';
@@ -9,9 +9,9 @@ import ProfileCard from '../../components/dashboard/ProfileCard';
 import { AnalyticsPanels } from '../../components/dashboard/AnalyticsCharts';
 import { ConfirmationModal, DashboardHeader, ErrorState, Pagination, Skeleton } from '../../components/common/ui';
 import { api } from '../../services/api';
+import { useTheme } from '../../context/ThemeContext';
 import '../../styles/organizer-dashboard.css';
 
-const formatDate = (value) => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const messageOf = (value) => typeof value === 'string' ? value : value?.message || 'Please try again.';
 
 function Shell({children}) { return <div className="organizer-page organizer-content">{children}<footer className="organizer-footer"><span>For the love of getting together.</span><span>Eventora events</span></footer></div>; }
@@ -31,9 +31,11 @@ function OrganizerStatTile({ label, value, hint, icon: Icon, to }) {
 
 export function Organizer() {
   const { user } = useAuth();
+  const { formatCurrency: money, formatDateTime: formatDate } = useTheme();
   const [data, setData] = useState(null);
   const [profile, setProfile] = useState(user || null);
   const [notifications, setNotifications] = useState([]);
+  const [finance, setFinance] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -43,16 +45,20 @@ export function Organizer() {
     setLoading(true);
     setError('');
     try {
-      const [dashboard, organizerProfile, notices] = await Promise.all([
+      const [dashboard, organizerProfile, notices, financeSnapshot] = await Promise.all([
         organizerService.dashboard(),
         organizerService.profile().catch(() => user),
         api.get('/notifications')
           .then((response) => response.data.data.notifications.slice(0, 4))
           .catch(() => []),
+        api.get('/payments/organizer/analytics')
+          .then((response) => response.data.data)
+          .catch(() => null),
       ]);
       setData(dashboard);
       setProfile(organizerProfile || user);
       setNotifications(notices);
+      setFinance(financeSnapshot);
     } catch (requestError) {
       setError(messageOf(requestError));
     } finally {
@@ -95,8 +101,26 @@ export function Organizer() {
         <OrganizerStatTile label="RUNNING" value={data.runningEvents} hint="Happening now" icon={Activity} to="/organizer/events?status=RUNNING"/>
         <OrganizerStatTile label="ENDED" value={data.endedEvents} hint="Scheduled end passed" icon={CheckCircle2} to="/organizer/events?status=ENDED"/>
         <OrganizerStatTile label="TOTAL REGISTRATIONS" value={data.totalRegistrations} hint="Seats booked across events" icon={Ticket} to="/organizer/attendees"/>
+        <OrganizerStatTile label="TOTAL PARTICIPANTS" value={data.totalParticipants} hint="Distinct registered people" icon={Users} to="/organizer/participants"/>
+        <OrganizerStatTile label="SUCCESSFUL REGISTRATIONS" value={data.successfulRegistrations} hint="Confirmed free or paid seats" icon={CheckCircle2} to="/organizer/attendees"/>
         <OrganizerStatTile label="FEEDBACK" value={data.feedbackCount} hint="Submissions received" icon={MessageSquareText} to="/organizer/feedback"/>
       </div>
+
+      {finance && <section className="dashboard-panel organizer-finance-snapshot">
+        <div className="panel-heading">
+          <div>
+            <span className="eyebrow dark-eyebrow">FINANCE SNAPSHOT</span>
+            <h2>Payments from your events</h2>
+          </div>
+          <Link className="organizer-panel-link" to="/organizer/finance">View finance <ArrowRight size={14}/></Link>
+        </div>
+        <div className="snapshot-grid">
+          <div className="snapshot-item"><span>Total revenue</span><strong>{money(finance.totalCollection)}</strong></div>
+          <div className="snapshot-item"><span>Completed payments</span><strong>{finance.paidRegistrations ?? 0}</strong></div>
+          <div className="snapshot-item"><span>Pending payments</span><strong>{finance.pendingPayments ?? 0}</strong></div>
+          <div className="snapshot-item"><span>Net revenue</span><strong>{money(finance.netRevenue)}</strong></div>
+        </div>
+      </section>}
 
       <section className="dashboard-panel organizer-activity-card">
         <div className="panel-heading">
@@ -129,6 +153,8 @@ export function Organizer() {
 }
 
 export function ManageEvents() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [data, setData] = useState(null), [filters, setFilters] = useState({ q: '', status: searchParams.get('status') || '', eventType: searchParams.get('eventType') || '', location: '', venue: '', city: '', startDate: '', endDate: '' }), [msg, setMsg] = useState('');
   const [page, setPage] = useState(1);
@@ -136,6 +162,7 @@ export function ManageEvents() {
   const [cancelling, setCancelling] = useState(false);
   const [deleteEvent, setDeleteEvent] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [createdEventId, setCreatedEventId] = useState('');
   const notify = useToast();
   async function load(values = filters, nextPage = page) {
     try {
@@ -144,6 +171,12 @@ export function ManageEvents() {
     } catch (e) { setMsg(messageOf(e)); }
   }
   useEffect(() => { const timer = setTimeout(() => load(filters, page), 200); return () => clearTimeout(timer); }, [filters, page]);
+  useEffect(() => {
+    const newEventId = location.state?.createdEventId;
+    if (!newEventId) return;
+    setCreatedEventId(newEventId);
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+  }, [location, navigate]);
   function setFilter(key, value) { setFilters((current) => ({ ...current, [key]: value })); setPage(1); }
   async function remove() {
     if (!cancelEvent) return;
@@ -171,7 +204,9 @@ export function ManageEvents() {
   }
   const clear = () => { setFilters({ q: '', status: '', eventType: '', location: '', venue: '', city: '', startDate: '', endDate: '' }); setPage(1); };
   const hasFilters = Object.values(filters).some(Boolean);
-  return <Shell><Header eyebrow="YOUR EVENT LIBRARY" title={<>Manage <em>events.</em></>} action={<Link className="btn btn-dark" to="/organizer/events/create"><Plus size={17}/> New event</Link>}/><Notice>{msg}</Notice><div className="browse-filters organizer-filters"><label className="global-search"><Search size={17}/><input aria-label="Search events" placeholder="Search event title" value={filters.q} onChange={(e) => setFilter('q', e.target.value)}/></label><label>Status<select aria-label="Filter event status" value={filters.status} onChange={(e) => setFilter('status', e.target.value)}><option value="">All statuses</option><option value="UPCOMING">Upcoming</option><option value="RUNNING">Running</option><option value="ENDED">Ended</option><option value="CANCELLED">Cancelled</option></select></label><label>Event type<input value={filters.eventType} onChange={(e) => setFilter('eventType', e.target.value)}/></label><label>Location<input value={filters.location} onChange={(e) => setFilter('location', e.target.value)}/></label><label>Venue<input value={filters.venue} onChange={(e) => setFilter('venue', e.target.value)}/></label><label>City<input value={filters.city} onChange={(e) => setFilter('city', e.target.value)}/></label><label>From<input type="date" value={filters.startDate} onChange={(e) => setFilter('startDate', e.target.value)}/></label><label>To<input type="date" value={filters.endDate} onChange={(e) => setFilter('endDate', e.target.value)}/></label>{hasFilters && <button className="btn btn-outline btn-sm" onClick={clear}>Clear filters</button>}</div>{!data ? <div className="loading">Loading your events…</div> : data.events.length ? <div className="table-wrap"><table className="organizer-event-table"><thead><tr><th>EVENT TITLE</th><th>TYPE</th><th>DATE</th><th>START</th><th>END</th><th>LOCATION</th><th>CAPACITY</th><th>REGISTERED</th><th>AVAILABLE</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>{data.events.map((event) => { const eligible = event.derivedStatus === 'UPCOMING'; return <tr key={event.id}><td><Link to={`/organizer/events/${event.id}`}>{event.title}</Link></td><td>{event.eventType || '—'}</td><td>{new Date(event.eventDate).toLocaleDateString()}</td><td>{new Date(event.eventDate).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</td><td>{event.endAt ? new Date(event.endAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '—'}</td><td>{event.venueName || event.location}{event.city ? `, ${event.city}` : ''}</td><td>{event.capacity}</td><td>{event.registrationCount}</td><td>{event.availableSeats}</td><td><span className={`event-review-badge ${event.derivedStatus?.toLowerCase()}`}>{event.derivedStatus?.toLowerCase()}</span></td><td><div className="event-actions"><Link className="btn btn-outline btn-sm" to={`/organizer/events/${event.id}`}>View</Link><Link className="btn btn-outline btn-sm" to={`/organizer/events/${event.id}/attendees`}>Participants</Link>{eligible && <><Link className="btn btn-outline btn-sm" to={`/organizer/events/edit/${event.id}`}>Edit</Link><button className="btn btn-outline btn-sm" onClick={() => setCancelEvent(event)}>Cancel</button>{event.registrationCount === 0 && <button className="btn btn-outline btn-sm" onClick={() => setDeleteEvent(event)}>Delete</button>}</>}</div></td></tr>; })}</tbody></table></div> : <div className="empty"><div className="empty-icon">✳</div><h3>{hasFilters ? 'No matching events.' : 'Your stage is ready.'}</h3><p>{hasFilters ? 'Try another search or clear the filters.' : 'Create an event and invite people to show up.'}</p>{!hasFilters&&<Link className="btn btn-dark" to="/organizer/events/create">Create your first event <ArrowRight size={16}/></Link>}</div>}{data?.pagination && <Pagination page={data.pagination.page} pages={Math.max(1, Math.ceil(data.pagination.total / data.pagination.limit))} total={data.pagination.total} limit={data.pagination.limit} onPage={setPage}/>}
+  const createdNotice = createdEventId ? <span className="manage-events-created"><CheckCircle2 size={16} aria-hidden="true"/> Event published. <Link to={`/organizer/events/${createdEventId}`}>View event</Link></span> : null;
+  const statusNotice = msg && createdNotice ? <>{msg}{createdNotice}</> : (msg || createdNotice);
+  return <Shell><Header eyebrow="YOUR EVENT LIBRARY" title={<>Manage <em>events.</em></>} action={<Link className="btn btn-dark" to="/organizer/events/create"><Plus size={17}/> New event</Link>}/><Notice>{statusNotice}</Notice><div className="browse-filters organizer-filters"><label className="global-search"><Search size={17}/><input aria-label="Search events" placeholder="Search event title" value={filters.q} onChange={(e) => setFilter('q', e.target.value)}/></label><label>Status<select aria-label="Filter event status" value={filters.status} onChange={(e) => setFilter('status', e.target.value)}><option value="">All statuses</option><option value="UPCOMING">Upcoming</option><option value="RUNNING">Running</option><option value="ENDED">Ended</option><option value="CANCELLED">Cancelled</option></select></label><label>Event type<input value={filters.eventType} onChange={(e) => setFilter('eventType', e.target.value)}/></label><label>Location<input value={filters.location} onChange={(e) => setFilter('location', e.target.value)}/></label><label>Venue<input value={filters.venue} onChange={(e) => setFilter('venue', e.target.value)}/></label><label>City<input value={filters.city} onChange={(e) => setFilter('city', e.target.value)}/></label><label>From<input type="date" value={filters.startDate} onChange={(e) => setFilter('startDate', e.target.value)}/></label><label>To<input type="date" value={filters.endDate} onChange={(e) => setFilter('endDate', e.target.value)}/></label>{hasFilters && <button className="btn btn-outline btn-sm" onClick={clear}>Clear filters</button>}</div>{!data ? <div className="loading">Loading your events…</div> : data.events.length ? <div className="table-wrap"><table className="organizer-event-table"><thead><tr><th>EVENT TITLE</th><th>TYPE</th><th>DATE</th><th>START</th><th>END</th><th>LOCATION</th><th>CAPACITY</th><th>REGISTERED</th><th>AVAILABLE</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>{data.events.map((event) => { const eligible = event.derivedStatus === 'UPCOMING'; return <tr key={event.id}><td><Link to={`/organizer/events/${event.id}`}>{event.title}</Link></td><td>{event.eventType || '—'}</td><td>{new Date(event.eventDate).toLocaleDateString()}</td><td>{new Date(event.eventDate).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</td><td>{event.endAt ? new Date(event.endAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '—'}</td><td>{event.venueName || event.location}{event.city ? `, ${event.city}` : ''}</td><td>{event.capacity}</td><td>{event.registrationCount}</td><td>{event.availableSeats}</td><td><span className={`event-review-badge ${event.derivedStatus?.toLowerCase()}`}>{event.derivedStatus?.toLowerCase()}</span></td><td><div className="event-actions"><Link className="btn btn-outline btn-sm" to={`/organizer/events/${event.id}`}>View</Link><Link className="btn btn-outline btn-sm" to={`/organizer/events/${event.id}/attendees`}>Participants</Link>{eligible && <><Link className="btn btn-outline btn-sm" to={`/organizer/events/edit/${event.id}`}>Edit</Link><button className="btn btn-outline btn-sm" onClick={() => setCancelEvent(event)}>Cancel</button>{event.registrationCount === 0 && <button className="btn btn-outline btn-sm" onClick={() => setDeleteEvent(event)}>Delete</button>}</>}</div></td></tr>; })}</tbody></table></div> : <div className="empty"><div className="empty-icon">✳</div><h3>{hasFilters ? 'No matching events.' : 'Your stage is ready.'}</h3><p>{hasFilters ? 'Try another search or clear the filters.' : 'Create an event and invite people to show up.'}</p>{!hasFilters&&<Link className="btn btn-dark" to="/organizer/events/create">Create your first event <ArrowRight size={16}/></Link>}</div>}{data?.pagination && <Pagination page={data.pagination.page} pages={Math.max(1, Math.ceil(data.pagination.total / data.pagination.limit))} total={data.pagination.total} limit={data.pagination.limit} onPage={setPage}/>}
     <ConfirmationModal
       open={Boolean(cancelEvent)}
       title="Cancel this event?"
@@ -195,6 +230,7 @@ export function ManageEvents() {
 }
 
 export function OrganizerHistory() {
+  const { formatDateTime: formatDate } = useTheme();
   const [rows, setRows] = useState([]), [filters, setFilters] = useState({ q: '', startDate: '', endDate: '', eventType: '', location: '', venue: '', status: '' }), [msg, setMsg] = useState('');
   const [page, setPage] = useState(1), [pagination, setPagination] = useState(null);
   useEffect(() => {
@@ -212,12 +248,14 @@ export function OrganizerHistory() {
 }
 
 export function OrganizerFeedback() {
+  const { formatDateTime: formatDate } = useTheme();
   const [rows, setRows] = useState([]), [msg, setMsg] = useState('');
   useEffect(() => { organizerService.feedback().then(setRows).catch((e) => setMsg(messageOf(e))); }, []);
   return <Shell><Header eyebrow="HEAR FROM YOUR COMMUNITY" title={<>Event <em>feedback.</em></>}/><Notice>{msg}</Notice>{rows.length ? <div className="table-wrap"><table><thead><tr><th>PARTICIPANT</th><th>EVENT</th><th>FEEDBACK</th><th>RATING</th><th>SUBMITTED</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td>{row.user.name}<small>{row.user.email}</small></td><td><Link to={`/organizer/events/${row.event.id}`}>{row.event.title}</Link></td><td>{row.content}</td><td>{row.rating ?? '—'}</td><td>{formatDate(row.createdAt)}</td></tr>)}</tbody></table></div> : <div className="empty"><h3>No feedback yet.</h3><p>Feedback submitted for your events will appear here.</p></div>}</Shell>;
 }
 
 export function Attendees() {
+  const { formatDateTime: formatDate } = useTheme();
   const { id: routeId } = useParams();
   const [events, setEvents] = useState([]), [selectedId, setSelectedId] = useState(routeId || ''), [data, setData] = useState(null), [query, setQuery] = useState(''), [msg, setMsg] = useState(''), [loading, setLoading] = useState(false);
   useEffect(() => { organizerService.dashboard().then((result) => { setEvents(result.events); if (!selectedId && result.events[0]) setSelectedId(result.events[0].id); }).catch((e) => setMsg(messageOf(e))); }, []);

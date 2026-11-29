@@ -111,6 +111,8 @@ describe('Eventora organizer and participant workflows', () => {
     const dashboard = await request(app).get('/api/organizer/dashboard').set('Authorization', `Bearer ${organizerToken}`);
     expect(dashboard.status).toBe(200);
     expect(dashboard.body.data.totalRegistrations).toBeGreaterThanOrEqual(1);
+    expect(dashboard.body.data.totalParticipants).toBeGreaterThanOrEqual(1);
+    expect(dashboard.body.data.successfulRegistrations).toBeGreaterThanOrEqual(1);
     expect(Array.isArray(dashboard.body.data.activities)).toBe(true);
   });
 

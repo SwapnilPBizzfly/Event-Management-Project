@@ -157,9 +157,10 @@ async function recordFailure(orderId, { reason = 'Payment was not completed.', p
     notifySafely(notificationService.createNotification({
       userId: order.participantId,
       eventId: order.eventId,
-      type: 'REGISTRATION',
+      orderId: order.id,
+      type: 'PAYMENT_FAILED',
       title: 'Payment unsuccessful',
-      message: `Your payment for ${order.event?.title || 'the event'} was not completed. You can retry from your dashboard.`,
+      message: `Your payment for ${order.event?.title || 'the event'} was not completed. You can retry from your payments page.`,
     })),
     emailService.queueSafely(null, order.participant?.email, 'PAYMENT_FAILED', context),
   ]);
@@ -229,7 +230,8 @@ async function expireOrder(orderId) {
     notifySafely(notificationService.createNotification({
       userId: order.participantId,
       eventId: order.eventId,
-      type: 'REGISTRATION',
+      orderId: order.id,
+      type: 'PAYMENT_FAILED',
       title: 'Payment window expired',
       message: `Your payment window for ${order.event?.title || 'the event'} has expired. Start a new checkout to try again.`,
     })),
@@ -312,7 +314,10 @@ async function processWebhook(rawBody, signature) {
 }
 
 async function applyRefundWebhook(entity, eventType, eventId) {
-  const refund = await prisma.refund.findUnique({ where: { gatewayRefundId: entity.id } });
+  const refund = await prisma.refund.findUnique({
+    where: { gatewayRefundId: entity.id },
+    include: { order: { select: { eventId: true } } },
+  });
   if (!refund) return false;
   let full = false;
   await prisma.$transaction(async (tx) => {
@@ -340,7 +345,9 @@ async function applyRefundWebhook(entity, eventType, eventId) {
   });
   await notifySafely(notificationService.createNotification({
     userId: refund.requestedById,
-    type: 'SYSTEM',
+    eventId: refund.order?.eventId,
+    orderId: refund.orderId,
+    type: eventType === 'refund.processed' ? 'REFUND_COMPLETED' : 'REFUND_REJECTED',
     title: eventType === 'refund.processed' ? 'Refund completed' : 'Refund failed',
     message: `Refund ${refund.id} for order ${refund.orderId} was ${eventType === 'refund.processed' ? 'completed' : 'not completed'}. Provider event ${eventId}.`,
   }));
@@ -398,7 +405,8 @@ async function requestRefund(requester, input) {
   await notifySafely(notificationService.createNotification({
     userId: order.participantId,
     eventId: order.eventId,
-    type: 'SYSTEM',
+    orderId: order.id,
+    type: 'REFUND_INITIATED',
     title: 'Refund initiated',
     message: `A refund of ${order.currency} ${Number(refund.amount).toFixed(2)} has been initiated for ${order.event?.title || 'your event'}.`,
   }));
@@ -511,7 +519,8 @@ async function processRefund(refundId, approver) {
     notifySafely(notificationService.createNotification({
       userId: refund.order.participantId,
       eventId: refund.order.eventId,
-      type: 'SYSTEM',
+      orderId: refund.orderId,
+      type: 'REFUND_COMPLETED',
       title: 'Refund completed',
       message: `Your refund of ${refund.order.currency} ${Number(refund.amount).toFixed(2)} has been completed.`,
     })),
@@ -561,7 +570,8 @@ async function rejectRefund(refundId, approver) {
   await notifySafely(notificationService.createNotification({
     userId: refund.order?.participantId || refund.requestedById,
     eventId: refund.order?.eventId,
-    type: 'SYSTEM',
+    orderId: refund.orderId,
+    type: 'REFUND_REJECTED',
     title: 'Refund request was not approved',
     message: `Your refund request for order ${refund.order?.orderNumber} was not approved. Contact the organizer for details.`,
   }));
