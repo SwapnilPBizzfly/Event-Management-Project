@@ -1,17 +1,76 @@
+'use strict';
+
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
+const { config } = require('./config/env');
 const authRoutes = require('./routes/authRoutes');
 const eventRoutes = require('./routes/eventRoutes');
 const registrationRoutes = require('./routes/registrationRoutes');
+const organizerRoutes = require('./routes/organizerRoutes');
+const platformRoutes = require('./routes/platformRoutes');
+const ticketRoutes = require('./routes/ticketRoutes');
+const paymentRoutes = require('./routes/paymentRoutes');
+const webhookRoutes = require('./routes/webhookRoutes');
+const adminRoutes = require('./routes/adminRoutes');
 const { errorHandler } = require('./middleware/errorMiddleware');
+
 const app = express();
-app.use(helmet()); app.use(cors({ origin: process.env.CLIENT_URL || 'http://127.0.0.1:5174' })); app.use(express.json({ limit: '1mb' }));
+const allowedOrigins = [...new Set([
+  config.clientUrl,
+  'http://localhost:5174',
+  'http://127.0.0.1:5174',
+].filter(Boolean))];
+
+app.use(helmet());
+app.use(cors({ origin: allowedOrigins }));
+
+// Broad protection for every state-changing API request. Individual routes
+// with tighter requirements add their own limiter on top of this one.
+const writeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: config.nodeEnv === 'test' ? 5000 : 300,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many requests. Please try again shortly.' },
+});
+app.use('/api', (req, res, next) => {
+  // Provider webhooks have their own signature verification/idempotency and
+  // must not be throttled by the browser-oriented write limiter.
+  if (req.path === '/payments/webhook') return next();
+  return ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)
+    ? writeLimiter(req, res, next)
+    : next();
+});
+
+// Webhook signatures cover raw bytes. Parse this one route before express.json
+// so the exact provider payload is available for HMAC verification.
+app.use('/api/payments/webhook', express.raw({ type: () => true, limit: '1mb' }), webhookRoutes);
+app.use(express.json({ limit: '1mb' }));
+
 app.get('/api/health', (_req, res) => res.json({ success: true, status: 'ok' }));
-app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 100 }), authRoutes);
-app.use('/api/events', eventRoutes); app.use('/api/registrations', registrationRoutes);
-app.use('/api/organizer', require('./routes/organizerRoutes'));
+
+// Login/register stay tightly limited, but session restoration (/auth/me) is
+// a read-only request made on every authenticated page load, so it needs a
+// separate, higher ceiling to avoid locking out normal SPA navigation.
+const authCredentialsLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 100 });
+const sessionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: config.nodeEnv === 'test' ? 5000 : 600,
+});
+app.use('/api/auth', (req, res, next) => (
+  req.path === '/me' ? sessionLimiter(req, res, next) : authCredentialsLimiter(req, res, next)
+), authRoutes);
+app.use('/api/events', eventRoutes);
+app.use('/api/registrations', registrationRoutes);
+app.use('/api/tickets', ticketRoutes);
+app.use('/api/payments', paymentRoutes);
+app.use('/api/organizer', organizerRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api', platformRoutes);
+
 app.use((_req, res) => res.status(404).json({ success: false, message: 'Route not found' }));
 app.use(errorHandler);
+
 module.exports = app;

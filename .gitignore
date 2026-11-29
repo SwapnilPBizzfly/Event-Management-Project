@@ -3,3 +3,4 @@ dist/
 .env
 coverage/
 backend/prisma/dev.db
+backend/uploads/

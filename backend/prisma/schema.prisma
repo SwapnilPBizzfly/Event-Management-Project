@@ -10,11 +10,107 @@ datasource db {
 enum Role {
   ADMIN
   PARTICIPANT
+  SUPER_ADMIN
 }
 
 enum RegistrationStatus {
   REGISTERED
   CANCELLED
+}
+
+enum EventStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  PUBLISHED
+  COMPLETED
+  CANCELLED
+}
+
+enum TicketKind {
+  FREE
+  STANDARD
+  PREMIUM
+  VIP
+}
+
+enum TicketCategoryStatus {
+  DRAFT
+  ACTIVE
+  DISABLED
+}
+
+enum OrderStatus {
+  CREATED
+  PENDING
+  PAID
+  FAILED
+  CANCELLED
+  EXPIRED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  CREATED
+  CAPTURED
+  FAILED
+  CANCELLED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum PaymentMethod {
+  UPI
+  CARD
+  NETBANKING
+  WALLET
+  EMI
+  UNKNOWN
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+enum DigitalTicketStatus {
+  VALID
+  CHECKED_IN
+  CANCELLED
+}
+
+enum RegistrationPaymentStatus {
+  NOT_REQUIRED
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum OrganizerApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum PaymentDocumentType {
+  RECEIPT
+  TAX_INVOICE
+}
+
+enum WebhookEventStatus {
+  RECEIVED
+  PROCESSED
+  FAILED
+  IGNORED
+}
+
+enum EmailStatus {
+  PENDING
+  SENT
+  FAILED
 }
 
 model User {
@@ -25,9 +121,29 @@ model User {
   role          Role           @default(PARTICIPANT)
   createdAt     DateTime       @default(now()) @map("created_at")
   updatedAt     DateTime       @updatedAt @map("updated_at")
+  isActive      Boolean        @default(true) @map("is_active")
+  mobile        String?
+  photoUrl      String?
+  organizerStatus OrganizerApprovalStatus? @map("organizer_status")
+  organizerNote   String? @map("organizer_note")
+  organizerApprovedAt DateTime? @map("organizer_approved_at")
+  organizerApprovedById String? @db.Uuid @map("organizer_approved_by_id")
+  organizerApprovedBy User? @relation("OrganizerApproval", fields: [organizerApprovedById], references: [id], onDelete: SetNull)
+  organizerApprovals User[] @relation("OrganizerApproval")
+  preferences   UserPreference?
+  notifications Notification[]
+  subscription  Subscription?
+  feedback      Feedback[]
   events        Event[]
   registrations Registration[]
+  activityLogs  ActivityLog[]
+  orders        Order[]
+  refundRequests Refund[] @relation("RefundRequester")
+  refundProcesses Refund[] @relation("RefundProcessor")
+  checkedInTickets DigitalTicket[] @relation("TicketChecker")
+  platformSettingUpdates PlatformSettings[] @relation("PlatformSettingsUpdater")
 
+  @@index([role, organizerStatus])
   @@map("users")
 }
 
@@ -36,17 +152,138 @@ model Event {
   title         String
   description   String
   eventDate     DateTime       @map("event_date")
+  endAt         DateTime?      @map("end_at")
+  registrationDeadline DateTime? @map("registration_deadline")
+  registrationStartAt DateTime? @map("registration_start_at")
+  eventType     String?        @map("event_type")
   location      String
+  venueName     String?        @map("venue_name")
+  address       String?
+  city          String?
+  reminderEnabled Boolean     @default(false) @map("reminder_enabled")
+  collectMoney  Boolean        @default(false) @map("collect_money")
+  amountPerPerson Decimal?     @db.Decimal(10, 2) @map("amount_per_person")
+  taxRate       Decimal        @default(0) @db.Decimal(5, 2) @map("tax_rate")
+  taxLabel      String?        @map("tax_label")
   capacity      Int
+  status        EventStatus    @default(APPROVED)
+  rejectionReason String?      @map("rejection_reason")
+  categoryId    String?        @db.Uuid @map("category_id")
+  category      EventCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   organizerId   String         @db.Uuid @map("organizer_id")
   organizer     User           @relation(fields: [organizerId], references: [id], onDelete: Restrict)
   createdAt     DateTime       @default(now()) @map("created_at")
   updatedAt     DateTime       @updatedAt @map("updated_at")
   registrations Registration[]
+  notifications Notification[]
+  feedback      Feedback[]
+  ticketCategories TicketCategory[]
+  orders        Order[]
 
   @@index([eventDate])
   @@index([organizerId])
+  @@index([status, eventDate])
+  @@index([categoryId])
   @@map("events")
+}
+
+model EventCategory {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  events    Event[]
+
+  @@map("event_categories")
+}
+
+model ActivityLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  adminId     String?  @db.Uuid @map("admin_id")
+  admin       User?    @relation(fields: [adminId], references: [id], onDelete: SetNull)
+  action      String
+  description String
+  entityType  String?  @map("entity_type")
+  entityId    String?  @map("entity_id")
+  metadata    Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([adminId, createdAt])
+  @@index([entityType, entityId, createdAt])
+  @@map("admin_activity_logs")
+}
+
+model UserPreference {
+  userId            String   @id @db.Uuid @map("user_id")
+  theme             String   @default("light")
+  notifyEvents      Boolean  @default(true) @map("notify_events")
+  notifyRegistrations Boolean @default(true) @map("notify_registrations")
+  notifyReminders   Boolean  @default(true) @map("notify_reminders")
+  notifySystem      Boolean  @default(true) @map("notify_system")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@map("user_preferences")
+}
+
+model Subscription {
+  userId    String   @id @db.Uuid @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@map("subscriptions")
+}
+
+model Notification {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @db.Uuid @map("user_id")
+  eventId        String?   @db.Uuid @map("event_id")
+  registrationId String?   @db.Uuid @map("registration_id")
+  type           String
+  title          String
+  message        String
+  readAt         DateTime? @map("read_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event          Event?    @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  registration   Registration? @relation(fields: [registrationId], references: [id], onDelete: SetNull)
+  @@index([userId, createdAt])
+  @@index([userId, readAt, createdAt])
+  @@index([userId, type, createdAt])
+  @@map("notifications")
+}
+
+model Feedback {
+  id        String   @id @default(uuid()) @db.Uuid
+  eventId   String   @db.Uuid @map("event_id")
+  userId    String   @db.Uuid @map("user_id")
+  content   String
+  rating    Int?
+  createdAt DateTime @default(now()) @map("created_at")
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([eventId, createdAt])
+  @@map("feedback")
+}
+
+model PlatformSettings {
+  id                    String   @id @default("platform")
+  eventApprovalRequired Boolean  @default(false) @map("event_approval_required")
+  taxRate               Decimal  @default(0) @db.Decimal(5, 2) @map("tax_rate")
+  taxLabel              String   @default("") @map("tax_label")
+  gstin                 String?
+  currency              String   @default("INR")
+  receiptPrefix         String   @default("RCP") @map("receipt_prefix")
+  invoicePrefix         String   @default("INV") @map("invoice_prefix")
+  ticketPrefix          String   @default("TKT") @map("ticket_prefix")
+  registrationPrefix    String   @default("REG") @map("registration_prefix")
+  refundApprovalRequired Boolean @default(true) @map("refund_approval_required")
+  orderExpiryMinutes    Int      @default(15) @map("order_expiry_minutes")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+  updatedById           String?  @db.Uuid @map("updated_by_id")
+  updatedBy             User?    @relation("PlatformSettingsUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("platform_settings")
 }
 
 model Registration {
@@ -56,11 +293,222 @@ model Registration {
   status        RegistrationStatus @default(REGISTERED)
   registeredAt  DateTime           @default(now()) @map("registered_at")
   updatedAt     DateTime           @updatedAt @map("updated_at")
+  firstName     String?            @map("first_name")
+  lastName      String?            @map("last_name")
+  emailSnapshot String?            @map("email_snapshot")
+  mobile        String?
+  gender        String?
+  organization  String?
+  designation   String?
+  specialRequirements String?      @map("special_requirements")
+  attendance    String?            @default("NOT_ATTENDED")
+  registrationNumber String?       @unique @map("registration_number")
+  ticketCategoryId String?         @db.Uuid @map("ticket_category_id")
+  orderId       String?            @db.Uuid @map("order_id")
+  paymentStatus RegistrationPaymentStatus @default(NOT_REQUIRED) @map("payment_status")
+  confirmedAt   DateTime?          @map("confirmed_at")
+  cancelledAt   DateTime?          @map("cancelled_at")
+  cancellationReason String?       @map("cancellation_reason")
   event         Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
   participant   User               @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  ticketCategory TicketCategory?   @relation(fields: [ticketCategoryId], references: [id], onDelete: SetNull)
+  order         Order?             @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  digitalTickets DigitalTicket[]
+  notifications Notification[]
 
   @@unique([eventId, participantId])
   @@index([participantId, status])
   @@index([eventId, status])
+  @@index([orderId])
+  @@index([ticketCategoryId])
+  @@index([paymentStatus, registeredAt])
   @@map("registrations")
+}
+
+model TicketCategory {
+  id              String               @id @default(uuid()) @db.Uuid
+  eventId         String               @db.Uuid @map("event_id")
+  name            String
+  code            String
+  description     String?
+  kind            TicketKind           @default(STANDARD)
+  price           Decimal              @default(0) @db.Decimal(10, 2)
+  earlyBirdPrice  Decimal?             @db.Decimal(10, 2) @map("early_bird_price")
+  earlyBirdEndsAt DateTime?            @map("early_bird_ends_at")
+  groupMinQuantity Int?                @map("group_min_quantity")
+  groupPrice      Decimal?             @db.Decimal(10, 2) @map("group_price")
+  quantity        Int?
+  maxPerOrder     Int                  @default(10) @map("max_per_order")
+  salesStartAt    DateTime?            @map("sales_start_at")
+  salesEndAt      DateTime?            @map("sales_end_at")
+  status          TicketCategoryStatus @default(ACTIVE)
+  sortOrder       Int                  @default(0) @map("sort_order")
+  createdAt       DateTime             @default(now()) @map("created_at")
+  updatedAt       DateTime             @updatedAt @map("updated_at")
+  event           Event                @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  registrations   Registration[]
+  orders          Order[]
+
+  @@unique([eventId, code])
+  @@index([eventId, status])
+  @@map("ticket_categories")
+}
+
+model Order {
+  id             String         @id @default(uuid()) @db.Uuid
+  orderNumber    String         @unique @map("order_number")
+  eventId        String         @db.Uuid @map("event_id")
+  participantId  String         @db.Uuid @map("participant_id")
+  ticketCategoryId String       @db.Uuid @map("ticket_category_id")
+  quantity       Int            @default(1)
+  currency       String         @default("INR")
+  subtotal       Decimal        @db.Decimal(10, 2)
+  discount       Decimal        @default(0) @db.Decimal(10, 2)
+  tax            Decimal        @default(0) @db.Decimal(10, 2)
+  total          Decimal        @db.Decimal(10, 2)
+  status         OrderStatus    @default(CREATED)
+  idempotencyKey String?        @unique @map("idempotency_key")
+  gatewayProvider String        @default("razorpay") @map("gateway_provider")
+  gatewayOrderId String?        @unique @map("gateway_order_id")
+  expiresAt      DateTime?      @map("expires_at")
+  paidAt         DateTime?      @map("paid_at")
+  failureReason  String?        @map("failure_reason")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+  event          Event          @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  participant    User           @relation(fields: [participantId], references: [id], onDelete: Restrict)
+  ticketCategory TicketCategory @relation(fields: [ticketCategoryId], references: [id], onDelete: Restrict)
+  registrations  Registration[]
+  payments       Payment[]
+  refunds        Refund[]
+  documents      PaymentDocument[]
+
+  @@index([participantId, createdAt])
+  @@index([eventId, status])
+  @@index([status, expiresAt])
+  @@map("orders")
+}
+
+model Payment {
+  id                 String        @id @default(uuid()) @db.Uuid
+  orderId            String        @db.Uuid @map("order_id")
+  gatewayPaymentId   String?       @unique @map("gateway_payment_id")
+  status             PaymentStatus @default(CREATED)
+  amount             Decimal       @db.Decimal(10, 2)
+  currency           String        @default("INR")
+  method             PaymentMethod @default(UNKNOWN)
+  bankReference      String?       @map("bank_reference")
+  errorCode          String?       @map("error_code")
+  errorMessage       String?       @map("error_message")
+  paidAt             DateTime?     @map("paid_at")
+  verifiedAt         DateTime?     @map("verified_at")
+  verificationChannel String?      @map("verification_channel")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+  order              Order         @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  refunds            Refund[]
+
+  @@index([orderId, createdAt])
+  @@index([status, createdAt])
+  @@map("payments")
+}
+
+model Refund {
+  id             String       @id @default(uuid()) @db.Uuid
+  paymentId      String       @db.Uuid @map("payment_id")
+  orderId        String       @db.Uuid @map("order_id")
+  amount         Decimal      @db.Decimal(10, 2)
+  reason         String
+  status         RefundStatus @default(PENDING)
+  gatewayRefundId String?     @unique @map("gateway_refund_id")
+  requestedById  String       @db.Uuid @map("requested_by_id")
+  processedById  String?      @db.Uuid @map("processed_by_id")
+  failureReason  String?      @map("failure_reason")
+  processedAt    DateTime?    @map("processed_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  notes          String?
+  payment        Payment      @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  order          Order        @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  requestedBy    User         @relation("RefundRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  processedBy    User?        @relation("RefundProcessor", fields: [processedById], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+  @@index([status, createdAt])
+  @@map("refunds")
+}
+
+model DigitalTicket {
+  id             String             @id @default(uuid()) @db.Uuid
+  registrationId String             @db.Uuid @map("registration_id")
+  seatNumber     Int?               @map("seat_number")
+  ticketNumber   String             @unique @map("ticket_number")
+  qrToken        String             @unique @map("qr_token")
+  status         DigitalTicketStatus @default(VALID)
+  issuedAt       DateTime           @default(now()) @map("issued_at")
+  checkedInAt    DateTime?          @map("checked_in_at")
+  checkedInById  String?            @db.Uuid @map("checked_in_by_id")
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+  registration   Registration       @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  checkedInBy    User?              @relation("TicketChecker", fields: [checkedInById], references: [id], onDelete: SetNull)
+
+  @@unique([registrationId, seatNumber])
+  @@index([status, issuedAt])
+  @@map("digital_tickets")
+}
+
+model PaymentDocument {
+  id           String             @id @default(uuid()) @db.Uuid
+  orderId      String             @db.Uuid @map("order_id")
+  type         PaymentDocumentType
+  number       String             @unique
+  issuedAt     DateTime           @default(now()) @map("issued_at")
+  currency     String             @default("INR")
+  subtotal     Decimal            @db.Decimal(10, 2)
+  tax          Decimal            @default(0) @db.Decimal(10, 2)
+  total        Decimal            @db.Decimal(10, 2)
+  billingName  String             @map("billing_name")
+  billingEmail String             @map("billing_email")
+  lineItems    Json               @map("line_items")
+  taxLabel     String?            @map("tax_label")
+  gstin        String?
+  metadata     Json?
+  createdAt    DateTime           @default(now()) @map("created_at")
+  order        Order              @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, type])
+  @@index([issuedAt])
+  @@map("payment_documents")
+}
+
+model WebhookEvent {
+  id          String            @id @default(uuid()) @db.Uuid
+  provider    String            @default("razorpay")
+  eventId     String            @unique @map("event_id")
+  eventType   String            @map("event_type")
+  payload     Json
+  status      WebhookEventStatus @default(RECEIVED)
+  error       String?
+  receivedAt  DateTime          @default(now()) @map("received_at")
+  processedAt DateTime?         @map("processed_at")
+
+  @@index([status, receivedAt])
+  @@map("webhook_events")
+}
+
+model EmailOutbox {
+  id          String     @id @default(uuid()) @db.Uuid
+  to          String
+  subject     String
+  template    String
+  payload     Json
+  status      EmailStatus @default(PENDING)
+  attempts    Int        @default(0)
+  lastError   String?    @map("last_error")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  sentAt      DateTime?  @map("sent_at")
+
+  @@index([status, createdAt])
+  @@map("email_outbox")
 }

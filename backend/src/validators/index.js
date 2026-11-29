@@ -1,0 +1,403 @@
+'use strict';
+
+const { z } = require('zod');
+
+const email = z.string({ error: 'Email address is required.' })
+  .trim()
+  .min(1, 'Email address is required.')
+  .max(254, 'Email address is too long.')
+  .email('Enter a valid email address.')
+  .transform((value) => value.toLowerCase());
+
+const booleanValue = z.union([
+  z.boolean(),
+  z.literal('true').transform(() => true),
+  z.literal('false').transform(() => false),
+]);
+
+const optionalText = (max, label) => z.string()
+  .trim()
+  .max(max, `${label} must be ${max} characters or fewer.`)
+  .optional()
+  .default('');
+
+const optionalDate = (label) => z.preprocess(
+  (value) => (value === '' || value == null ? undefined : value),
+  z.string().refine((value) => !Number.isNaN(new Date(value).getTime()), `${label} must be a valid date.`).optional(),
+);
+
+const pagination = (max = 100, defaultLimit = 100) => ({
+  page: z.coerce.number().int('Page must be a whole number.').min(1, 'Page must be positive.').default(1),
+  limit: z.coerce.number().int('Limit must be a whole number.').min(1, 'Limit must be positive.').max(max, `Limit must be at most ${max}.`).default(defaultLimit),
+});
+
+// Keep in sync with COUNTRIES in frontend/src/utils/validation.js. The dial
+// code is stripped before checking national-number length so both the full
+// international number and the national number are accepted.
+const phoneRules = new Map([
+  ['AU', { name: 'Australia', dial: '61', min: 9, max: 9 }],
+  ['BR', { name: 'Brazil', dial: '55', min: 10, max: 11 }],
+  ['CA', { name: 'Canada', dial: '1', min: 10, max: 10 }],
+  ['DE', { name: 'Germany', dial: '49', min: 8, max: 11 }],
+  ['FR', { name: 'France', dial: '33', min: 9, max: 9 }],
+  ['IN', { name: 'India', dial: '91', min: 10, max: 10 }],
+  ['JP', { name: 'Japan', dial: '81', min: 9, max: 10 }],
+  ['NL', { name: 'Netherlands', dial: '31', min: 9, max: 9 }],
+  ['SG', { name: 'Singapore', dial: '65', min: 8, max: 8 }],
+  ['ZA', { name: 'South Africa', dial: '27', min: 9, max: 9 }],
+  ['AE', { name: 'United Arab Emirates', dial: '971', min: 8, max: 9 }],
+  ['GB', { name: 'United Kingdom', dial: '44', min: 9, max: 10 }],
+  ['US', { name: 'United States', dial: '1', min: 10, max: 10 }],
+]);
+
+const countryCode = z.string().trim().length(2, 'Choose a valid country.')
+  .optional().nullable().transform((value) => (value ? value.toUpperCase() : undefined));
+
+function mobileIssue(value, country, { required = true } = {}) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return required ? 'Mobile number is required.' : '';
+  if (!/^\+?[\d\s()-]{1,30}$/.test(raw)) return 'Enter a valid mobile number.';
+  const digits = raw.replace(/[^\d]/g, '');
+  const rule = phoneRules.get(country);
+  if (!rule) return digits.length < 6 || digits.length > 30 ? 'Enter a valid mobile number.' : '';
+  const national = digits.startsWith(rule.dial) ? digits.slice(rule.dial.length) : digits;
+  if (national.length < rule.min || national.length > rule.max) {
+    return `Enter a valid ${rule.name} number (${rule.min}–${rule.max} digits).`;
+  }
+  return '';
+}
+
+const registrationSchema = z.object({
+  name: z.string({ error: 'Name is required.' }).trim().min(2, 'Name must be at least 2 characters.').max(100, 'Name must be 100 characters or fewer.'),
+  email,
+  password: z.string({ error: 'Password is required.' })
+    .min(8, 'Password must be at least 8 characters.')
+    .max(100, 'Password must be 100 characters or fewer.')
+    .regex(/[a-z]/, 'Include at least one lowercase letter.')
+    .regex(/[A-Z]/, 'Include at least one uppercase letter.')
+    .regex(/\d/, 'Include at least one number.'),
+});
+
+const loginSchema = z.object({
+  email,
+  password: z.string({ error: 'Password is required.' }).min(1, 'Password is required.').max(100, 'Password must be 100 characters or fewer.'),
+});
+
+const participantRegistrationSchema = z.object({
+  firstName: z.string({ error: 'First name is required.' }).trim().min(1, 'First name is required.').max(80, 'First name is too long.'),
+  lastName: z.string({ error: 'Last name is required.' }).trim().min(1, 'Last name is required.').max(80, 'Last name is too long.'),
+  email,
+  mobile: z.string({ error: 'Mobile number is required.' }).trim().min(6, 'Enter a valid mobile number.').max(30, 'Mobile number is too long.'),
+  country: countryCode,
+  gender: z.string().trim().max(40).optional().nullable(),
+  organization: z.string().trim().max(160).optional().nullable(),
+  designation: z.string().trim().max(160).optional().nullable(),
+  specialRequirements: z.string().trim().max(2000).optional().nullable(),
+}).superRefine((value, ctx) => {
+  const issue = mobileIssue(value.mobile, value.country);
+  if (issue) ctx.addIssue({ code: 'custom', path: ['mobile'], message: issue });
+});
+
+const eventSchema = z.object({
+  title: z.string({ error: 'Event title is required.' }).trim().min(3, 'Title must be at least 3 characters.').max(160, 'Title must be 160 characters or fewer.'),
+  description: z.string({ error: 'Description is required.' }).trim().min(10, 'Description must be at least 10 characters.').max(5000, 'Description is too long.'),
+  eventDate: z.string().datetime('Enter a valid event start date.'),
+  endAt: z.string().datetime('Enter a valid event end date.'),
+  registrationDeadline: z.string().datetime('Enter a valid registration deadline.'),
+  eventType: z.string().trim().max(100).optional().nullable(),
+  location: z.string({ error: 'Location is required.' }).trim().min(2, 'Location is required.').max(250, 'Location is too long.'),
+  venueName: z.string().trim().max(200).optional().nullable(),
+  address: z.string().trim().max(500).optional().nullable(),
+  city: z.string().trim().max(120).optional().nullable(),
+  reminderEnabled: booleanValue.optional().default(false),
+  collectMoney: booleanValue.optional().default(false),
+  amountPerPerson: z.coerce.number().min(0, 'Amount cannot be negative.').max(1000000, 'Amount is too large.').optional().nullable(),
+  capacity: z.coerce.number().int('Capacity must be a whole number.').min(1, 'Capacity must be at least 1.').max(100000, 'Capacity is too large.'),
+}).superRefine((value, ctx) => {
+  const start = new Date(value.eventDate);
+  if (Number.isNaN(start.getTime()) || start <= new Date()) {
+    ctx.addIssue({ code: 'custom', path: ['eventDate'], message: 'Event date must be in the future.' });
+  }
+  if (new Date(value.endAt) <= start) {
+    ctx.addIssue({ code: 'custom', path: ['endAt'], message: 'End time must be after start time.' });
+  }
+  if (new Date(value.registrationDeadline) >= start) {
+    ctx.addIssue({ code: 'custom', path: ['registrationDeadline'], message: 'Registration deadline must be before event start.' });
+  }
+  if (value.collectMoney && value.amountPerPerson == null) {
+    ctx.addIssue({ code: 'custom', path: ['amountPerPerson'], message: 'Enter the amount per person.' });
+  }
+});
+
+const eventListQuerySchema = z.object({
+  q: optionalText(100, 'Search text'),
+  location: optionalText(100, 'Location'),
+  venue: optionalText(100, 'Venue'),
+  city: optionalText(100, 'City'),
+  eventType: optionalText(100, 'Event type'),
+  startDate: optionalDate('Start date'),
+  endDate: optionalDate('End date'),
+  availableOnly: booleanValue.optional().default(false),
+  ...pagination(50, 12),
+}).passthrough().superRefine((value, ctx) => {
+  if (value.startDate && value.endDate && new Date(value.startDate) > new Date(value.endDate)) {
+    ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'End date must be on or after start date.' });
+  }
+});
+
+const derivedStatus = z.union([
+  z.literal(''),
+  z.enum(['UPCOMING', 'RUNNING', 'ENDED', 'CANCELLED']),
+]);
+
+const organizerEventQuerySchema = z.object({
+  q: optionalText(100, 'Search text'),
+  status: derivedStatus.optional().default(''),
+  eventType: optionalText(100, 'Event type'),
+  location: optionalText(100, 'Location'),
+  venue: optionalText(100, 'Venue'),
+  city: optionalText(100, 'City'),
+  startDate: optionalDate('Start date'),
+  endDate: optionalDate('End date'),
+  ...pagination(),
+}).passthrough().superRefine((value, ctx) => {
+  if (value.startDate && value.endDate && new Date(value.startDate) > new Date(value.endDate)) {
+    ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'End date must be on or after start date.' });
+  }
+});
+
+const registrationListQuerySchema = z.object({
+  q: optionalText(100, 'Search text'),
+  status: z.union([z.literal(''), z.enum(['REGISTERED', 'CANCELLED'])]).optional().default(''),
+  ...pagination(),
+}).passthrough();
+
+const attendeeQuerySchema = z.object({
+  q: optionalText(100, 'Search text'),
+  status: z.union([z.literal(''), z.enum(['REGISTERED', 'CANCELLED'])]).optional().default(''),
+  attendance: z.union([z.literal(''), z.enum(['ATTENDED', 'NOT_ATTENDED'])]).optional().default(''),
+  ...pagination(),
+}).passthrough();
+
+const historyQuerySchema = z.object({
+  q: optionalText(100, 'Search text'),
+  eventType: optionalText(100, 'Event type'),
+  location: optionalText(100, 'Location'),
+  venue: optionalText(100, 'Venue'),
+  status: derivedStatus.optional().default(''),
+  startDate: optionalDate('Start date'),
+  endDate: optionalDate('End date'),
+  ...pagination(),
+}).passthrough().superRefine((value, ctx) => {
+  if (value.startDate && value.endDate && new Date(value.startDate) > new Date(value.endDate)) {
+    ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'End date must be on or after start date.' });
+  }
+});
+
+const searchQuerySchema = z.object({ q: optionalText(100, 'Search text') }).passthrough();
+
+const notificationListQuerySchema = z.object({
+  q: optionalText(100, 'Search text'),
+  category: z.enum([
+    'ALL', 'EVENT_UPDATES', 'REGISTRATIONS', 'CANCELLATIONS',
+    'REMINDERS', 'SUBSCRIPTIONS', 'SYSTEM',
+  ]).optional().default('ALL'),
+  type: optionalText(50, 'Notification type'),
+  status: z.enum(['ALL', 'READ', 'UNREAD']).optional().default('ALL'),
+  from: z.string().trim().max(30, 'Start date is too long.').optional().default(''),
+  to: z.string().trim().max(30, 'End date is too long.').optional().default(''),
+  sort: z.enum(['newest', 'oldest']).optional().default('newest'),
+  ...pagination(50, 10),
+}).passthrough().superRefine((value, ctx) => {
+  const from = value.from ? new Date(value.from) : null;
+  const to = value.to ? new Date(value.to) : null;
+  if (from && Number.isNaN(from.getTime())) {
+    ctx.addIssue({ code: 'custom', path: ['from'], message: 'Invalid start date.' });
+  }
+  if (to && Number.isNaN(to.getTime())) {
+    ctx.addIssue({ code: 'custom', path: ['to'], message: 'Invalid end date.' });
+  }
+  if (from && to && !Number.isNaN(from.getTime()) && !Number.isNaN(to.getTime()) && from.getTime() > to.getTime()) {
+    ctx.addIssue({ code: 'custom', path: ['to'], message: 'End date must be on or after start date.' });
+  }
+});
+
+const profileUpdateSchema = z.object({
+  name: z.string({ error: 'Name is required.' }).trim().min(2, 'Name must be at least 2 characters.').max(100, 'Name must be 100 characters or fewer.'),
+  mobile: z.preprocess(
+    (value) => (value === '' || value == null ? null : value),
+    z.string().trim().regex(/^\+?[\d\s()-]{1,30}$/, 'Enter a valid phone number.').nullable().optional(),
+  ),
+  country: countryCode,
+}).passthrough().superRefine((value, ctx) => {
+  const issue = mobileIssue(value.mobile, value.country, { required: false });
+  if (issue) ctx.addIssue({ code: 'custom', path: ['mobile'], message: issue });
+});
+
+const passwordChangeSchema = z.object({
+  currentPassword: z.string({ error: 'Current password is required.' }).min(1, 'Current password is required.'),
+  newPassword: z.string({ error: 'New password is required.' })
+    .min(8, 'Password must be at least 8 characters.')
+    .max(100, 'Password must be 100 characters or fewer.')
+    .regex(/[a-z]/, 'Include at least one lowercase letter.')
+    .regex(/[A-Z]/, 'Include at least one uppercase letter.')
+    .regex(/\d/, 'Include at least one number.'),
+}).passthrough();
+
+const feedbackSchema = z.object({
+  eventId: z.uuid('Choose a valid event.'),
+  content: z.string({ error: 'Feedback is required.' }).trim().min(5, 'Write at least 5 characters.').max(2000, 'Feedback must be 2000 characters or fewer.'),
+  rating: z.preprocess(
+    (value) => (value === '' || value == null ? undefined : value),
+    z.coerce.number().int('Rating must be a whole number.').min(1, 'Rating must be between 1 and 5.').max(5, 'Rating must be between 1 and 5.').optional(),
+  ),
+}).passthrough();
+
+const preferencesSchema = z.object({
+  theme: z.enum(['light', 'dark'], { error: 'Theme must be light or dark.' }).optional(),
+  notifyEvents: booleanValue.optional(),
+  notifyRegistrations: booleanValue.optional(),
+  notifyReminders: booleanValue.optional(),
+  notifySystem: booleanValue.optional(),
+}).passthrough();
+
+const bulkIdsSchema = z.object({
+  ids: z.array(z.uuid('Select valid notifications.')).min(1, 'Select at least one notification.').max(100, 'Select at most 100 notifications.'),
+});
+
+const attendanceParamsSchema = z.object({
+  id: z.uuid('Invalid identifier.'),
+  registrationId: z.uuid('Invalid identifier.'),
+});
+
+const attendanceBodySchema = z.object({
+  attendance: z.enum(['ATTENDED', 'NOT_ATTENDED'], { error: 'Invalid attendance status.' }),
+});
+
+const optionalMoney = z.preprocess(
+  (value) => (value === '' || value == null ? null : value),
+  z.coerce.number().min(0, 'Amount cannot be negative.').max(1000000, 'Amount is too large.').nullable().optional(),
+);
+
+const optionalCount = z.preprocess(
+  (value) => (value === '' || value == null ? null : value),
+  z.coerce.number().int('Enter a whole number.').min(1, 'Enter a number of at least 1.').max(100000, 'Number is too large.').nullable().optional(),
+);
+
+const ticketSchema = z.object({
+  name: z.string({ error: 'Ticket name is required.' }).trim().min(2, 'Name must be at least 2 characters.').max(100, 'Name is too long.'),
+  code: z.string({ error: 'Ticket code is required.' }).trim().min(2, 'Code must be at least 2 characters.').max(40, 'Code is too long.')
+    .regex(/^[A-Za-z0-9_-]+$/, 'Use letters, numbers, hyphens or underscores only.').transform((value) => value.toUpperCase()),
+  description: z.string().trim().max(1000, 'Description is too long.').optional().nullable(),
+  kind: z.enum(['FREE', 'STANDARD', 'PREMIUM', 'VIP']).optional().default('STANDARD'),
+  price: optionalMoney,
+  earlyBirdPrice: optionalMoney,
+  earlyBirdEndsAt: optionalDate('Early-bird end date'),
+  groupMinQuantity: optionalCount,
+  groupPrice: optionalMoney,
+  quantity: optionalCount,
+  maxPerOrder: z.coerce.number().int('Enter a whole number.').min(1, 'At least 1 ticket per order.').max(50, 'At most 50 tickets per order.').default(10),
+  salesStartAt: optionalDate('Sales start date'),
+  salesEndAt: optionalDate('Sales end date'),
+  status: z.enum(['DRAFT', 'ACTIVE', 'DISABLED']).optional().default('ACTIVE'),
+  sortOrder: z.coerce.number().int().min(0).max(10000).optional().default(0),
+}).superRefine((value, ctx) => {
+  if (value.kind === 'FREE' && Number(value.price || 0) !== 0) {
+    ctx.addIssue({ code: 'custom', path: ['price'], message: 'A free ticket must have a zero price.' });
+  }
+  if (value.groupMinQuantity != null && value.groupMinQuantity < 2) {
+    ctx.addIssue({ code: 'custom', path: ['groupMinQuantity'], message: 'Group pricing starts at 2 tickets.' });
+  }
+  if (value.groupPrice != null && value.groupMinQuantity == null) {
+    ctx.addIssue({ code: 'custom', path: ['groupMinQuantity'], message: 'Enter the group minimum quantity.' });
+  }
+  if (value.earlyBirdPrice != null && value.price != null && Number(value.earlyBirdPrice) >= Number(value.price) && Number(value.price) > 0) {
+    ctx.addIssue({ code: 'custom', path: ['earlyBirdPrice'], message: 'Early-bird price must be below the standard price.' });
+  }
+  if (value.groupPrice != null && value.price != null && Number(value.groupPrice) >= Number(value.price) && Number(value.price) > 0) {
+    ctx.addIssue({ code: 'custom', path: ['groupPrice'], message: 'Group price must be below the standard price.' });
+  }
+  if (value.salesStartAt && value.salesEndAt && new Date(value.salesStartAt) > new Date(value.salesEndAt)) {
+    ctx.addIssue({ code: 'custom', path: ['salesEndAt'], message: 'Sales end must be after sales start.' });
+  }
+});
+
+const checkoutInputSchema = z.object({
+  eventId: z.uuid('Choose a valid event.'),
+  ticketCategoryId: z.uuid('Choose a valid ticket category.'),
+  quantity: z.coerce.number().int('Quantity must be a whole number.').min(1, 'Choose at least one ticket.').max(50, 'Choose at most 50 tickets.'),
+  idempotencyKey: z.string().trim().min(8).max(100).regex(/^[A-Za-z0-9_-]+$/, 'Invalid idempotency key.').optional(),
+}).passthrough();
+
+const verifyPaymentSchema = z.object({
+  orderId: z.uuid('Invalid order.'),
+  razorpayOrderId: z.string().trim().min(1).max(100),
+  razorpayPaymentId: z.string().trim().min(1).max(100),
+  razorpaySignature: z.string().trim().regex(/^[a-f0-9]{64}$/i, 'Invalid payment signature.'),
+});
+
+const paymentFailureSchema = z.object({
+  reason: z.string().trim().max(500, 'Reason is too long.').optional().default('Payment was not completed.'),
+  errorCode: z.string().trim().max(100).optional(),
+  razorpayPaymentId: z.string().trim().max(100).optional(),
+});
+
+const refundRequestSchema = z.object({
+  orderId: z.uuid('Choose a valid order.'),
+  reason: z.string({ error: 'A refund reason is required.' }).trim().min(5, 'Explain the reason in at least 5 characters.').max(500, 'Reason is too long.'),
+});
+
+const paymentListQuerySchema = z.object({
+  status: z.union([z.literal(''), z.enum(['CREATED', 'PENDING', 'PAID', 'FAILED', 'CANCELLED', 'EXPIRED', 'REFUNDED'])]).optional().default(''),
+  eventId: z.union([z.literal(''), z.uuid('Invalid event.')]).optional().default(''),
+  q: optionalText(100, 'Search text'),
+  from: z.union([z.literal(''), z.string().datetime()]).optional().default(''),
+  to: z.union([z.literal(''), z.string().datetime()]).optional().default(''),
+  ...pagination(100, 10),
+}).passthrough();
+
+// Organizer applications use the same account fields as participant signup.
+// Approval metadata is assigned by the server, never by the applicant.
+const organizerRegistrationSchema = registrationSchema;
+
+const platformPaymentSettingsSchema = z.object({
+  taxRate: z.coerce.number().min(0, 'Tax rate cannot be negative.').max(100, 'Tax rate must be at most 100.'),
+  taxLabel: z.string().trim().max(100, 'Tax label is too long.').optional().default(''),
+  gstin: z.preprocess(
+    (value) => (value === '' || value == null ? null : value),
+    z.string().trim().max(30, 'GSTIN is too long.').nullable().optional(),
+  ),
+  currency: z.enum(['INR']).optional().default('INR'),
+  refundApprovalRequired: booleanValue.optional().default(true),
+  orderExpiryMinutes: z.coerce.number().int().min(5, 'Order expiry must be at least 5 minutes.').max(1440, 'Order expiry is too long.'),
+}).passthrough();
+
+module.exports = {
+  registrationSchema,
+  loginSchema,
+  participantRegistrationSchema,
+  eventSchema,
+  eventListQuerySchema,
+  organizerEventQuerySchema,
+  registrationListQuerySchema,
+  attendeeQuerySchema,
+  historyQuerySchema,
+  searchQuerySchema,
+  notificationListQuerySchema,
+  profileUpdateSchema,
+  passwordChangeSchema,
+  feedbackSchema,
+  preferencesSchema,
+  bulkIdsSchema,
+  attendanceParamsSchema,
+  attendanceBodySchema,
+  ticketSchema,
+  checkoutInputSchema,
+  verifyPaymentSchema,
+  paymentFailureSchema,
+  refundRequestSchema,
+  paymentListQuerySchema,
+  organizerRegistrationSchema,
+  platformPaymentSettingsSchema,
+  booleanValue,
+};

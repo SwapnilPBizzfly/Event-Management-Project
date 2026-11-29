@@ -1,0 +1,40 @@
+{
+  "name": "gather-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Express and Prisma API for Eventora",
+  "scripts": {
+    "dev": "node ../scripts/run.js server",
+    "start": "node ../scripts/run.js start",
+    "test": "node ../scripts/run.js test backend/tests",
+    "prisma:generate": "node ../scripts/run.js prisma:generate",
+    "prisma:migrate": "node ../scripts/run.js prisma:migrate",
+    "prisma:deploy": "node ../scripts/run.js db:deploy",
+    "db:seed": "node ../scripts/run.js db:seed",
+    "db:seed:test-events": "node ../scripts/run.js db:seed:test-events"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.0",
+    "bcryptjs": "^3.0.2",
+    "cors": "^2.8.5",
+    "dotenv": "^16.6.1",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.2.1",
+    "formidable": "^3.5.4",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "nodemailer": "^10.6.1",
+    "pdfkit": "^0.21.0",
+    "qrcode": "^1.5.4",
+    "razorpay": "^2.9.8",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "prisma": "^6.19.0",
+    "supertest": "^7.1.4"
+  },
+  "engines": {
+    "node": ">=20.19.0",
+    "npm": ">=10.0.0"
+  }
+}

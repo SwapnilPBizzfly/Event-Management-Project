@@ -1,0 +1,38 @@
+const router = require('express').Router();
+const controller = require('../controllers/adminController');
+const { authenticate } = require('../middleware/authMiddleware');
+const { allowRoles } = require('../middleware/roleMiddleware');
+
+router.use(authenticate, allowRoles('SUPER_ADMIN'));
+router.get('/dashboard/stats', controller.stats);
+router.get('/dashboard/analytics', controller.analytics);
+router.get('/users', controller.listUsers);
+router.get('/users/:id', controller.getUser);
+router.put('/users/:id', controller.updateUser);
+router.patch('/users/:id/status', controller.setUserStatus);
+router.delete('/users/:id', controller.deleteUser);
+router.get('/organizers', controller.listOrganizers);
+router.get('/organizers/pending', controller.listPendingOrganizers);
+router.patch('/organizers/:id/approve', controller.approveOrganizer);
+router.patch('/organizers/:id/reject', controller.rejectOrganizer);
+router.get('/participants', controller.listParticipants);
+router.get('/events', controller.listEvents);
+router.put('/events/:id', controller.updateEvent);
+router.patch('/events/:id/approve', controller.approveEvent);
+router.patch('/events/:id/publish', controller.publishEvent);
+router.patch('/events/:id/reject', controller.rejectEvent);
+router.delete('/events/:id', controller.deleteEvent);
+router.get('/registrations', controller.listRegistrations);
+router.get('/categories', controller.listCategories);
+router.post('/categories', controller.createCategory);
+router.put('/categories/:id', controller.updateCategory);
+router.delete('/categories/:id', controller.deleteCategory);
+router.get('/activity-logs', controller.activityLogs);
+router.get('/reports', controller.reports);
+router.get('/settings/profile', controller.profile);
+router.put('/settings/profile', controller.updateProfile);
+router.get('/settings/platform', controller.getPlatformSettings);
+router.put('/settings/platform', controller.updatePlatformSettings);
+router.put('/settings/password', controller.changePassword);
+
+module.exports = router;

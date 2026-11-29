@@ -1,8 +1,8 @@
-require('dotenv').config();
+require('../src/config/env');
 const request = require('supertest');
-const { PrismaClient } = require('@prisma/client');
 const app = require('../src/app');
-const prisma = new PrismaClient();
+const { sendDueEventReminders } = require('../src/jobs/eventReminders');
+const { prisma } = require('../src/config/prisma');
 let admin, participant, other, adminToken, token, otherToken;
 const suffix = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 async function createUser(role, label) {
@@ -10,12 +10,13 @@ async function createUser(role, label) {
   const response = await request(app).post('/api/auth/register').send({ name: label, email, password: 'StrongPass123!' });
   if (response.status !== 201) throw new Error(JSON.stringify(response.body));
   const user = response.body.data.user;
-  if (role === 'ADMIN') await prisma.user.update({ where: { id: user.id }, data: { role: 'ADMIN' } });
+  await prisma.user.update({ where: { id: user.id }, data: { role: role === 'ADMIN' ? 'ADMIN' : 'PARTICIPANT', mobile: '1234567890' } });
   const login = await request(app).post('/api/auth/login').send({ email, password: 'StrongPass123!' });
   return { user: { ...user, role }, token: login.body.data.token, email };
 }
 async function makeEvent(capacity = 4, title = 'Test Event') {
-  const response = await request(app).post('/api/events').set('Authorization', `Bearer ${adminToken}`).send({ title, description: 'An event created for integration testing.', eventDate: new Date(Date.now() + 86400000).toISOString(), location: 'Test location', capacity });
+  const startsAt = Date.now() + 172800000;
+  const response = await request(app).post('/api/events').set('Authorization', `Bearer ${adminToken}`).send({ title, description: 'An event created for integration testing.', eventDate: new Date(startsAt).toISOString(), endAt: new Date(startsAt + 3600000).toISOString(), registrationDeadline: new Date(startsAt - 3600000).toISOString(), location: 'Test location', capacity });
   expect(response.status).toBe(201);
   return response.body.data.event;
 }
@@ -29,6 +30,7 @@ afterAll(async () => {
   const ids = [admin.id, participant.id, other.id];
   await prisma.registration.deleteMany({ where: { participantId: { in: ids } } });
   await prisma.event.deleteMany({ where: { organizerId: admin.id } });
+  await prisma.activityLog.deleteMany({ where: { adminId: admin.id } });
   await prisma.user.deleteMany({ where: { id: { in: ids } } });
   await prisma.$disconnect();
 });
@@ -54,18 +56,24 @@ describe('authentication and organizer authorization', () => {
   });
   it('lets organizers create and update events and rejects a capacity below current attendance', async () => {
     const event = await makeEvent(3);
-    const values = { title: 'Updated Event', description: 'An event created for integration testing.', eventDate: new Date(Date.now() + 86400000).toISOString(), location: 'Test location', capacity: 3 };
+    const startsAt = Date.now() + 172800000;
+    const values = { title: 'Updated Event', description: 'An event created for integration testing.', eventDate: new Date(startsAt).toISOString(), endAt: new Date(startsAt + 3600000).toISOString(), registrationDeadline: new Date(startsAt - 3600000).toISOString(), location: 'Test location', capacity: 3 };
     expect((await request(app).put(`/api/events/${event.id}`).set('Authorization', `Bearer ${adminToken}`).send(values)).status).toBe(200);
     await request(app).post(`/api/registrations/${event.id}`).set('Authorization', `Bearer ${token}`);
     await request(app).post(`/api/registrations/${event.id}`).set('Authorization', `Bearer ${otherToken}`);
+    expect((await request(app).put(`/api/events/${event.id}`).set('Authorization', `Bearer ${adminToken}`).send(values)).status).toBe(200);
+    expect(await prisma.notification.count({ where: { userId: participant.id, eventId: event.id, type: 'EVENT_UPDATED' } })).toBe(1);
     expect((await request(app).put(`/api/events/${event.id}`).set('Authorization', `Bearer ${adminToken}`).send({ ...values, capacity: 1 })).status).toBe(400);
   });
-  it('blocks deletion with active registrations and deletes the event after cancellation', async () => {
+  it('cancels an event without deleting its historical record', async () => {
     const event = await makeEvent(1);
-    const registration = await request(app).post(`/api/registrations/${event.id}`).set('Authorization', `Bearer ${token}`);
-    expect((await request(app).delete(`/api/events/${event.id}`).set('Authorization', `Bearer ${adminToken}`)).status).toBe(409);
-    await request(app).delete(`/api/registrations/${registration.body.data.registration.id}`).set('Authorization', `Bearer ${token}`);
-    expect((await request(app).delete(`/api/events/${event.id}`).set('Authorization', `Bearer ${adminToken}`)).status).toBe(200);
+    await request(app).post(`/api/registrations/${event.id}`).set('Authorization', `Bearer ${token}`);
+    expect((await request(app).patch(`/api/events/${event.id}/cancel`).set('Authorization', `Bearer ${adminToken}`)).status).toBe(200);
+    expect(await prisma.notification.count({ where: { userId: participant.id, eventId: event.id, type: 'EVENT_CANCELLED' } })).toBe(1);
+    const retained = await request(app).get(`/api/events/${event.id}`).set('Authorization', `Bearer ${adminToken}`);
+    expect(retained.status).toBe(200);
+    expect((await request(app).get(`/api/events/${event.id}`)).status).toBe(404);
+    expect(retained.body.data.event.status).toBe('CANCELLED');
   });
   it('filters upcoming events by availability, date, search, and page size', async () => {
     const event = await makeEvent(1, 'Availability Filter Scenario');
@@ -85,6 +93,7 @@ describe('registrations', () => {
     const event = await makeEvent(1);
     const first = await request(app).post(`/api/registrations/${event.id}`).set('Authorization', `Bearer ${token}`);
     expect(first.status).toBe(201);
+    expect(await prisma.notification.count({ where: { userId: admin.id, eventId: event.id, type: 'REGISTRATION' } })).toBe(1);
     expect((await request(app).post(`/api/registrations/${event.id}`).set('Authorization', `Bearer ${token}`)).status).toBe(409);
     expect((await request(app).delete(`/api/registrations/${first.body.data.registration.id}`).set('Authorization', `Bearer ${otherToken}`)).status).toBe(404);
     expect((await request(app).delete(`/api/registrations/${first.body.data.registration.id}`).set('Authorization', `Bearer ${token}`)).status).toBe(200);
@@ -104,5 +113,279 @@ describe('registrations', () => {
     ]);
     expect(results.map((response) => response.status).sort()).toEqual([201, 409]);
     expect(await prisma.registration.count({ where: { eventId: event.id, status: 'REGISTERED' } })).toBe(1);
+  });
+  it('enforces the 24-hour cancellation cutoff and registration deadline on the server', async () => {
+    const event = await makeEvent(2, 'Cancellation cutoff scenario');
+    const start = new Date(Date.now() + 23 * 60 * 60 * 1000);
+    await prisma.event.update({ where: { id: event.id }, data: { eventDate: start, endAt: new Date(start.getTime() + 3600000), registrationDeadline: new Date(Date.now() + 22 * 60 * 60 * 1000) } });
+    const registration = await request(app).post(`/api/registrations/${event.id}`).set('Authorization', `Bearer ${token}`);
+    expect(registration.status).toBe(201);
+    expect((await request(app).delete(`/api/registrations/${registration.body.data.registration.id}`).set('Authorization', `Bearer ${token}`)).status).toBe(409);
+
+    const expired = await makeEvent(2, 'Expired deadline scenario');
+    await prisma.event.update({ where: { id: expired.id }, data: { registrationDeadline: new Date(Date.now() - 1000) } });
+    expect((await request(app).post(`/api/registrations/${expired.id}`).set('Authorization', `Bearer ${otherToken}`)).status).toBe(400);
+  });
+});
+
+describe('subscriptions and notifications', () => {
+  it('notifies current subscribers of new events and stops alerts after unsubscribe', async () => {
+    expect((await request(app).post('/api/subscriptions').set('Authorization', `Bearer ${token}`)).status).toBe(201);
+    expect((await request(app).get('/api/subscriptions').set('Authorization', `Bearer ${token}`)).body.data.subscribed).toBe(true);
+    const event = await makeEvent(3, 'Subscriber notification scenario');
+    const received = await prisma.notification.findFirst({ where: { userId: participant.id, eventId: event.id, type: 'NEW_EVENT' } });
+    expect(received).not.toBeNull();
+    expect((await request(app).delete('/api/subscriptions').set('Authorization', `Bearer ${token}`)).body.data.subscribed).toBe(false);
+    const following = await makeEvent(3, 'Unsubscribed notification scenario');
+    expect(await prisma.notification.count({ where: { userId: participant.id, eventId: following.id, type: 'NEW_EVENT' } })).toBe(0);
+  });
+});
+
+describe('role access boundary', () => {
+  it('keeps platform super-admin endpoints behind the SUPER_ADMIN role', async () => {
+    expect((await request(app).get('/api/admin/dashboard/stats').set('Authorization', `Bearer ${adminToken}`)).status).toBe(403);
+    expect((await request(app).get('/api/admin/dashboard/stats').set('Authorization', `Bearer ${token}`)).status).toBe(403);
+    expect((await request(app).get('/api/admin/dashboard/stats')).status).toBe(401);
+  });
+});
+
+describe('role-scoped search, settings, dashboard totals, and reminders', () => {
+  it('searches organizer records while keeping another participant private', async () => {
+    const event = await makeEvent(3, 'Global search privacy event');
+    await request(app).post(`/api/registrations/${event.id}`).set('Authorization', `Bearer ${token}`);
+    const organizerSearch = await request(app).get('/api/search').query({ q: participant.email }).set('Authorization', `Bearer ${adminToken}`);
+    expect(organizerSearch.status).toBe(200);
+    expect(organizerSearch.body.data.registrations.some((row) => row.emailSnapshot === participant.email)).toBe(true);
+    const privateSearch = await request(app).get('/api/search').query({ q: participant.email }).set('Authorization', `Bearer ${otherToken}`);
+    expect(privateSearch.status).toBe(200);
+    expect(privateSearch.body.data.registrations).toHaveLength(0);
+  });
+
+  it('persists profile and appearance settings and reconciles organizer event totals', async () => {
+    const saved = await request(app).put('/api/profile').set('Authorization', `Bearer ${token}`).send({ name: 'Participant Renamed', mobile: '5551234567' });
+    expect(saved.status).toBe(200);
+    expect((await request(app).get('/api/profile').set('Authorization', `Bearer ${token}`)).body.data.user.name).toBe('Participant Renamed');
+    expect((await request(app).put('/api/settings/preferences').set('Authorization', `Bearer ${token}`).send({ theme: 'dark' })).body.data.theme).toBe('dark');
+    expect((await request(app).get('/api/settings/preferences').set('Authorization', `Bearer ${token}`)).body.data.theme).toBe('dark');
+    await request(app).put('/api/profile').set('Authorization', `Bearer ${token}`).send({ name: 'Participant', mobile: '1234567890' });
+    await request(app).put('/api/settings/preferences').set('Authorization', `Bearer ${token}`).send({ theme: 'light' });
+
+    const [dashboard, events] = await Promise.all([
+      request(app).get('/api/organizer/dashboard').set('Authorization', `Bearer ${adminToken}`),
+      request(app).get('/api/organizer/events').set('Authorization', `Bearer ${adminToken}`),
+    ]);
+    expect(dashboard.body.data.totalEvents).toBe(events.body.data.events.length);
+    expect(dashboard.body.data.upcomingEvents).toBe(events.body.data.events.filter((row) => row.derivedStatus === 'UPCOMING').length);
+    const { analytics } = dashboard.body.data;
+    expect(Object.values(analytics.statusBreakdown).reduce((sum, value) => sum + value, 0)).toBe(dashboard.body.data.totalEvents);
+    expect(analytics.monthlyRegistrations).toHaveLength(6);
+    expect(analytics.monthlyRegistrations.every((month) => Number.isInteger(month.count))).toBe(true);
+    expect(Array.isArray(analytics.topEvents)).toBe(true);
+  });
+
+  it('sends one reminder to each active attendee in the 24-hour window', async () => {
+    const event = await makeEvent(2, 'Reminder worker event');
+    const start = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    await prisma.event.update({ where: { id: event.id }, data: { eventDate: start, endAt: new Date(start.getTime() + 3600000), registrationDeadline: new Date(start.getTime() - 3600000), reminderEnabled: true } });
+    expect((await request(app).post(`/api/registrations/${event.id}`).set('Authorization', `Bearer ${token}`)).status).toBe(201);
+    await sendDueEventReminders(new Date(start.getTime() - 24 * 60 * 60 * 1000));
+    await sendDueEventReminders(new Date(start.getTime() - 24 * 60 * 60 * 1000));
+    expect(await prisma.notification.count({ where: { userId: participant.id, eventId: event.id, type: 'EVENT_REMINDER' } })).toBe(1);
+  });
+});
+
+describe('organizer attendance management', () => {
+  it('stores attendance and returns counts reconciled to active registrations', async () => {
+    const event = await makeEvent(4, 'Attendance reconciliation event');
+    const registered = await request(app).post(`/api/registrations/${event.id}`).set('Authorization', `Bearer ${token}`);
+    expect(registered.status).toBe(201);
+    const registrationId = registered.body.data.registration.id;
+
+    const update = await request(app).patch(`/api/organizer/events/${event.id}/attendance/${registrationId}`).set('Authorization', `Bearer ${adminToken}`).send({ attendance: 'ATTENDED' });
+    expect(update.status).toBe(200);
+    expect(update.body.data.registration.attendance).toBe('ATTENDED');
+
+    const attendees = await request(app).get(`/api/events/${event.id}/registrations`).set('Authorization', `Bearer ${adminToken}`);
+    expect(attendees.status).toBe(200);
+    expect(attendees.body.data.attended).toBe(1);
+    expect(attendees.body.data.notAttended).toBe(0);
+    expect((await request(app).patch(`/api/organizer/events/${event.id}/attendance/${registrationId}`).set('Authorization', `Bearer ${token}`).send({ attendance: 'NOT_ATTENDED' })).status).toBe(403);
+  });
+});
+
+describe('notification center APIs and triggers', () => {
+  it('lists, filters, sorts and paginates notifications with live statistics', async () => {
+    const event = await makeEvent(3, 'Notification center listing event');
+    await request(app).post(`/api/registrations/${event.id}`).set('Authorization', `Bearer ${token}`);
+    const listed = await request(app).get('/api/notifications').query({ q: 'registered', category: 'REGISTRATIONS', status: 'ALL', sort: 'newest', page: 1, limit: 3 }).set('Authorization', `Bearer ${adminToken}`);
+    expect(listed.status).toBe(200);
+    expect(Array.isArray(listed.body.data.notifications)).toBe(true);
+    expect(listed.body.data.pagination.limit).toBe(3);
+    expect(listed.body.data.stats.total).toBeGreaterThan(0);
+    expect(typeof listed.body.data.stats.unread).toBe('number');
+    expect(listed.body.data.notifications.every((row) => row.category === 'REGISTRATIONS')).toBe(true);
+    expect(listed.body.data.notifications.every((row) => typeof row.isRead === 'boolean')).toBe(true);
+    const oldest = await request(app).get('/api/notifications').query({ sort: 'oldest', limit: 2 }).set('Authorization', `Bearer ${adminToken}`);
+    expect(oldest.status).toBe(200);
+    expect(new Date(oldest.body.data.notifications[0].createdAt) <= new Date(oldest.body.data.notifications[1].createdAt)).toBe(true);
+    expect((await request(app).get('/api/notifications').query({ category: 'NOT_A_CATEGORY' }).set('Authorization', `Bearer ${adminToken}`)).status).toBe(400);
+  });
+
+  it('enforces ownership and never deletes business records with a notification', async () => {
+    const event = await makeEvent(3, 'Notification deletion safety event');
+    const registration = await request(app).post(`/api/registrations/${event.id}`).set('Authorization', `Bearer ${token}`);
+    expect(registration.status).toBe(201);
+    const organizerNotice = await prisma.notification.findFirst({ where: { userId: admin.id, eventId: event.id, type: 'REGISTRATION' } });
+    expect(organizerNotice).not.toBeNull();
+
+    expect((await request(app).patch(`/api/notifications/${organizerNotice.id}/read`).set('Authorization', `Bearer ${otherToken}`)).status).toBe(404);
+    expect((await request(app).delete(`/api/notifications/${organizerNotice.id}`).set('Authorization', `Bearer ${otherToken}`)).status).toBe(404);
+    expect((await request(app).patch(`/api/notifications/${organizerNotice.id}/unread`).set('Authorization', `Bearer ${adminToken}`)).status).toBe(200);
+    expect((await prisma.notification.findUnique({ where: { id: organizerNotice.id } })).readAt).toBeNull();
+    expect((await request(app).patch(`/api/notifications/${organizerNotice.id}/read`).set('Authorization', `Bearer ${adminToken}`)).status).toBe(200);
+    expect((await request(app).get('/api/notifications/unread-count').set('Authorization', `Bearer ${adminToken}`)).body.data.count).toBeGreaterThanOrEqual(0);
+
+    expect((await request(app).delete(`/api/notifications/${organizerNotice.id}`).set('Authorization', `Bearer ${adminToken}`)).status).toBe(200);
+    expect(await prisma.event.findUnique({ where: { id: event.id } })).not.toBeNull();
+    expect(await prisma.registration.findUnique({ where: { id: registration.body.data.registration.id } })).not.toBeNull();
+  });
+
+  it('supports bulk read and bulk delete for owned notifications only', async () => {
+    const event = await makeEvent(3, 'Bulk notification event');
+    await request(app).post(`/api/registrations/${event.id}`).set('Authorization', `Bearer ${token}`);
+    const rows = await prisma.notification.findMany({ where: { userId: admin.id, eventId: event.id }, take: 2 });
+    const ids = rows.map((row) => row.id);
+    expect(ids.length).toBeGreaterThan(0);
+    const read = await request(app).post('/api/notifications/bulk-read').set('Authorization', `Bearer ${adminToken}`).send({ ids });
+    expect(read.status).toBe(200);
+    expect(read.body.data.updated).toBe(ids.length);
+    expect((await prisma.notification.count({ where: { id: { in: ids }, readAt: { not: null } } }))).toBe(ids.length);
+    const removed = await request(app).delete('/api/notifications/bulk-delete').set('Authorization', `Bearer ${adminToken}`).send({ ids });
+    expect(removed.status).toBe(200);
+    expect(removed.body.data.deleted).toBe(ids.length);
+    expect(await prisma.event.findUnique({ where: { id: event.id } })).not.toBeNull();
+    expect((await request(app).post('/api/notifications/bulk-read').set('Authorization', `Bearer ${token}`).send({ ids })).status).toBe(200);
+  });
+
+  it('notifies participants about registration confirmation, attendance and unsubscription', async () => {
+    const event = await makeEvent(3, 'Participant notification trigger event');
+    const registration = await request(app).post(`/api/registrations/${event.id}`).set('Authorization', `Bearer ${token}`);
+    expect(registration.status).toBe(201);
+    const confirmation = await prisma.notification.findFirst({ where: { userId: participant.id, eventId: event.id, registrationId: registration.body.data.registration.id, title: 'Registration Successful' } });
+    expect(confirmation).not.toBeNull();
+    await request(app).patch(`/api/organizer/events/${event.id}/attendance/${registration.body.data.registration.id}`).set('Authorization', `Bearer ${adminToken}`).send({ attendance: 'ATTENDED' });
+    expect(await prisma.notification.count({ where: { userId: participant.id, eventId: event.id, type: 'ATTENDANCE_UPDATE' } })).toBe(1);
+    const beforeUnsubscribe = new Date();
+    expect((await request(app).post('/api/subscriptions').set('Authorization', `Bearer ${token}`)).status).toBe(201);
+    expect((await request(app).delete('/api/subscriptions').set('Authorization', `Bearer ${token}`)).status).toBe(200);
+    const organizer = await prisma.user.findFirst({ where: { role: 'ADMIN', isActive: true }, select: { id: true } });
+    expect(await prisma.notification.count({ where: { userId: organizer.id, type: 'SUBSCRIPTION_CANCELLED', createdAt: { gte: beforeUnsubscribe } } })).toBeGreaterThan(0);
+  });
+
+  it('changes a password only when the current password is correct', async () => {
+    const wrong = await request(app).put('/api/profile/password').set('Authorization', `Bearer ${token}`).send({ currentPassword: 'nope', newPassword: 'AnotherPass123!' });
+    expect(wrong.status).toBe(400);
+    const changed = await request(app).put('/api/profile/password').set('Authorization', `Bearer ${token}`).send({ currentPassword: 'StrongPass123!', newPassword: 'AnotherPass123!' });
+    expect(changed.status).toBe(200);
+    expect((await request(app).get('/api/settings/preferences').set('Authorization', `Bearer ${token}`)).status).toBe(401);
+    const relogin = await request(app).post('/api/auth/login').send({ email: participant.email, password: 'AnotherPass123!' });
+    expect(relogin.status).toBe(200);
+    token = relogin.body.data.token;
+    expect((await request(app).get('/api/settings/preferences').set('Authorization', `Bearer ${token}`)).body.data.notifyEvents).toBe(true);
+  });
+});
+
+describe('validation and pagination contracts', () => {
+  it('parses string booleans without treating "false" as true', async () => {
+    const startsAt = Date.now() + 259200000;
+    const response = await request(app).post('/api/events').set('Authorization', `Bearer ${adminToken}`).send({
+      title: 'Boolean parsing event',
+      description: 'Checks that string false values remain false.',
+      eventDate: new Date(startsAt).toISOString(),
+      endAt: new Date(startsAt + 3600000).toISOString(),
+      registrationDeadline: new Date(startsAt - 3600000).toISOString(),
+      location: 'Test location',
+      capacity: 3,
+      reminderEnabled: 'false',
+      collectMoney: 'false',
+    });
+    expect(response.status).toBe(201);
+    expect(response.body.data.event.reminderEnabled).toBe(false);
+    expect(response.body.data.event.collectMoney).toBe(false);
+  });
+
+  it('returns per-field validation errors for invalid profile updates', async () => {
+    const response = await request(app).put('/api/profile').set('Authorization', `Bearer ${token}`).send({ name: '', mobile: 'not-a-phone' });
+    expect(response.status).toBe(400);
+    expect(response.body.errors.map((issue) => issue.path?.[0])).toEqual(expect.arrayContaining(['name', 'mobile']));
+  });
+
+  it('paginates organizer events and participant registrations, and validates attendance ids', async () => {
+    const organizerPage = await request(app).get('/api/organizer/events?page=1&limit=1').set('Authorization', `Bearer ${adminToken}`);
+    expect(organizerPage.status).toBe(200);
+    expect(organizerPage.body.data.events.length).toBeLessThanOrEqual(1);
+    expect(organizerPage.body.data.pagination).toMatchObject({ page: 1, limit: 1 });
+
+    const mine = await request(app).get('/api/registrations/my?page=1&limit=1').set('Authorization', `Bearer ${token}`);
+    expect(mine.status).toBe(200);
+    expect(mine.body.data.pagination).toMatchObject({ page: 1, limit: 1 });
+
+    const invalidAttendance = await request(app).patch('/api/organizer/events/not-a-uuid/attendance/also-invalid').set('Authorization', `Bearer ${adminToken}`).send({ attendance: 'ATTENDED' });
+    expect(invalidAttendance.status).toBe(400);
+  });
+
+  it('accepts feedback after an event ends and keeps past event details available', async () => {
+    const event = await makeEvent(3, 'Feedback Event');
+    const registered = await request(app).post(`/api/registrations/${event.id}`).set('Authorization', `Bearer ${token}`).send({});
+    expect(registered.status).toBe(201);
+    await prisma.event.update({
+      where: { id: event.id },
+      data: {
+        eventDate: new Date(Date.now() - 7200000),
+        endAt: new Date(Date.now() - 3600000),
+        registrationDeadline: new Date(Date.now() - 10800000),
+      },
+    });
+    expect((await request(app).get(`/api/events/${event.id}`)).status).toBe(200);
+
+    const submitted = await request(app).post('/api/feedback').set('Authorization', `Bearer ${token}`).send({ eventId: event.id, content: 'A genuinely useful and welcoming event.', rating: 5 });
+    expect(submitted.status).toBe(201);
+    expect(submitted.body.data.feedback.rating).toBe(5);
+    expect((await request(app).post('/api/feedback').set('Authorization', `Bearer ${token}`).send({ eventId: event.id, content: 'Submitting the same feedback again.' })).status).toBe(409);
+    expect((await request(app).post('/api/feedback').set('Authorization', `Bearer ${otherToken}`).send({ eventId: event.id, content: 'This participant did not attend.' })).status).toBe(404);
+  });
+});
+
+describe('profile photo management', () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64');
+
+  it('stores, serves, removes, and never exposes the internal file reference', async () => {
+    const invalid = await request(app)
+      .post('/api/profile/photo')
+      .set('Authorization', `Bearer ${token}`)
+      .attach('file', Buffer.from('not an image'), { filename: 'avatar.png', contentType: 'image/png' });
+    expect(invalid.status).toBe(400);
+
+    const uploaded = await request(app)
+      .post('/api/profile/photo')
+      .set('Authorization', `Bearer ${token}`)
+      .attach('file', png, { filename: 'my-avatar.png', contentType: 'image/png' });
+    expect(uploaded.status).toBe(200);
+    expect(uploaded.body.data).not.toHaveProperty('photoUrl', 'my-avatar.png');
+
+    const profile = await request(app).get('/api/profile').set('Authorization', `Bearer ${token}`);
+    expect(profile.body.data.user.hasPhoto).toBe(true);
+    expect(profile.body.data.user).not.toHaveProperty('photoUrl');
+
+    const downloaded = await request(app).get('/api/profile/photo').set('Authorization', `Bearer ${token}`);
+    expect(downloaded.status).toBe(200);
+    expect(downloaded.headers['content-type']).toMatch(/image\/png/);
+    expect(Buffer.from(downloaded.body).subarray(0, 4)).toEqual(png.subarray(0, 4));
+    expect((await request(app).get('/api/profile/photo').set('Authorization', `Bearer ${otherToken}`)).status).toBe(404);
+
+    const removed = await request(app).delete('/api/profile/photo').set('Authorization', `Bearer ${token}`);
+    expect(removed.status).toBe(200);
+    expect((await request(app).get('/api/profile/photo').set('Authorization', `Bearer ${token}`)).status).toBe(404);
+    expect((await prisma.user.findUnique({ where: { id: participant.id }, select: { photoUrl: true } })).photoUrl).toBeNull();
   });
 });

@@ -1,73 +1,242 @@
-# Gather — Event Registration Platform
+﻿# Eventora - Smart Event Management Platform
 
-A responsive event discovery and registration app built with React, Express, PostgreSQL, and Prisma. It supports participant accounts, organizer event management, attendee lists, and concurrency-safe capacity enforcement.
+Eventora is a responsive event discovery, ticketing and registration platform with separate, layered frontend and backend workspaces. Participants can browse events, choose free or paid ticket categories, check out through Razorpay, download signed QR tickets and receipts, manage cancellations and refunds, and receive notifications. Organizers can publish events, manage ticket pricing and capacity, verify tickets at the door, review finance dashboards, and request refunds. A super admin approves organizer applications and events, processes refunds, and oversees platform activity.
 
 ## Stack
 
-- React, Vite, React Router, Axios, Tailwind CSS, Lucide icons
-- Node.js, Express, JWT, bcryptjs, Zod, Helmet, rate limiting
-- PostgreSQL and Prisma ORM
-- Vitest, Supertest
+- **Frontend:** React 19, Vite 6.4, React Router 7.18, Axios, Tailwind CSS 3, Lucide icons
+- **Backend:** Node.js, Express 5, JWT, bcryptjs, Zod, Helmet, express-rate-limit, Razorpay SDK, Nodemailer, QRCode, PDFKit
+- **Database:** PostgreSQL with Prisma 6.19
+- **Tests/tooling:** Vitest 5, Supertest, Testing Library, nodemon, concurrently
 
-## Frontend source
+## Repository structure
 
-The Vite entry point remains `src/main.jsx`. React application code, styles, contexts, hooks, organizer pages, and API services live under `src/frontend/`; `main.jsx` imports the app and stylesheet from there. The existing combined package scripts remain the source of truth for installing and running both client and API, so there is no duplicate frontend package configuration.
+```text
+Event Management Project/
+├── backend/
+│   ├── .env.example
+│   ├── package.json
+│   ├── prisma/
+│   │   ├── schema.prisma
+│   │   ├── migrations/
+│   │   ├── seed.js
+│   │   └── seed-test-events.js
+│   ├── src/
+│   │   ├── config/          # environment and shared Prisma client
+│   │   ├── controllers/     # thin HTTP handlers
+│   │   ├── services/        # business rules and transactions
+│   │   ├── repositories/    # all Prisma data access
+│   │   ├── routes/          # endpoint definitions only
+│   │   ├── middleware/      # auth, roles, errors
+│   │   ├── validators/      # Zod schemas and UUID validation
+│   │   ├── utils/           # HTTP errors and redacted logging
+│   │   ├── jobs/            # 24-hour event reminder job
+│   │   ├── app.js
+│   │   └── server.js
+│   └── tests/
+├── frontend/
+│   ├── .env.example
+│   ├── package.json
+│   ├── index.html
+│   ├── vite.config.js
+│   ├── tailwind.config.js
+│   ├── postcss.config.js
+│   ├── public/
+│   └── src/
+│       ├── assets/          # reserved for imported images/fonts
+│       ├── components/
+│       │   ├── common/      # shared UI and guards
+│       │   ├── layout/      # navigation shells
+│       │   ├── dashboard/   # dashboard shell and dashboard cards
+│       │   ├── notifications/
+│       │   └── home/
+│       ├── pages/
+│       │   ├── auth/
+│       │   ├── organizer/   # ticket catalog, finance and check-in
+│       │   ├── participant/ # checkout, payments and digital tickets
+│       │   └── admin/       # active super-admin console
+│       ├── routes/          # AppRoutes.jsx
+│       ├── services/        # centralized API clients
+│       ├── hooks/
+│       ├── context/
+│       ├── utils/
+│       ├── styles/
+│       ├── App.jsx
+│       └── main.jsx
+├── scripts/                 # root-anchored npm command dispatcher
+├── .env.example
+├── nodemon.json
+├── vitest.config.mjs
+├── package.json
+└── README.md
+```
+
+There is one Vite app: `frontend/`. The root `package.json` is a private npm workspace root; `backend/package.json` and `frontend/package.json` declare each workspace's own scripts and dependencies. Dependencies are hoisted by the root install, so run `npm install` once from the project root.
 
 ## Prerequisites
 
-- Node.js 20 or later and npm
+- Node.js 20.19.0 or later and npm 10 or later (developed and tested on Node v24.18.0 / npm 11.16.0)
 - PostgreSQL 15 or later, running locally or hosted
+- Git (optional)
 
-PostgreSQL was present on the original development machine as a running PostgreSQL 19 Windows service. Make sure your local service is running before migration.
+## Environment configuration
 
-## Setup
+Start from the templates; never overwrite an existing `.env` with a template or print secret values.
 
 ```powershell
-npm.cmd install
 Copy-Item .env.example .env
 ```
 
-Edit `.env` with your own PostgreSQL password and a random JWT secret. Do not commit `.env`. For example, generate a JWT secret with:
+The project-root `.env` is the canonical local development file. Backend code loads it first, then optionally loads `backend/.env` for isolated backend deployments; real process variables take precedence. Vite also reads the root `.env` through `envDir`.
+
+| Variable | Used by | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | Backend/Prisma | PostgreSQL connection string |
+| `JWT_SECRET` | Backend | JWT signing secret, at least 32 characters |
+| `PORT` | Backend | API port, default `8080` |
+| `NODE_ENV` | Backend | Runtime mode, e.g. `development` or `production` |
+| `CLIENT_URL` | Backend | Frontend origin allowed by CORS, normally `http://127.0.0.1:5174` |
+| `VITE_API_URL` | Frontend | Browser-facing API base URL, normally `http://localhost:8080/api` |
+| `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Seed scripts | Organizer identity for local seeding |
+| `SUPER_ADMIN_NAME`, `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` | Seed script | Platform administrator used for `/admin/*`, approvals and refund processing |
+| `RAZORPAY_KEY_ID` | Backend/client via API | Public test/live key ID returned by `/api/payments/config` |
+| `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Backend only | Server-side Razorpay secret and webhook HMAC secret; never exposed to the browser |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | Backend email worker | Optional SMTP delivery for the durable email outbox |
+| `UPLOAD_DIR` | Backend | Optional profile-photo upload root; defaults to `backend/uploads` |
+
+Generate a JWT secret with:
 
 ```powershell
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
 
-Create the database using your PostgreSQL administrator account:
+Only `VITE_API_URL` and the Razorpay key ID (returned by the authenticated `/api/payments/config` endpoint) are exposed to the browser. Database URLs, JWT secrets, payment secrets, webhook secrets, SMTP credentials, and admin seed passwords are never imported by frontend code. See `backend/.env.example` and `frontend/.env.example` for workspace-specific templates.
+
+### Razorpay, webhook and email sandbox setup
+
+1. Use **Test mode** keys in Razorpay and set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` in the project-root `.env`. Restart the API after changing them because the gateway client is cached. Leave all three empty to exercise free orders and the rest of the app without online payments; paid checkout then returns a clear `503` instead of pretending to succeed.
+2. Create an `ACTIVE` ticket category for an event before testing registration. Any monetized event — ticket catalog, `collectMoney`, or `amountPerPerson` — must use `/checkout/:eventId`; the legacy direct-registration route intentionally returns `409` so a paid seat cannot be confirmed without gateway verification. Free ticket categories can be confirmed in the same checkout transaction and issue signed QR tickets.
+3. In the Razorpay dashboard, set the webhook URL to a publicly reachable HTTPS endpoint ending in `/api/payments/webhook` (for local testing, forward port `8080` through a tunnel). Use the exact same webhook secret as `RAZORPAY_WEBHOOK_SECRET` and subscribe to `payment.captured`, `payment.failed`, `order.paid`, `refund.processed` and `refund.failed`. The route consumes the raw request body, verifies the HMAC with a timing-safe comparison, and deduplicates using a digest of the signed body (not the unsigned event-ID header). Unhandled events are marked `IGNORED` so a later retry can still be claimed; failed attempts are retryable.
+4. Run a paid checkout with a Razorpay test card. Confirmation only happens after `/api/payments/verify` validates the checkout signature and the fulfillment transaction re-reads the captured payment, amount, currency and status from Razorpay. Check `/api/payments/orders`, `/api/payments/tickets`, the signed QR/PDF endpoints, organizer ticket verification, and the receipt/tax invoice before calling the flow healthy.
+5. Refund tests depend on `refundApprovalRequired` in platform settings. Organizers request a refund; if approval is required, a super admin processes it from `/admin/payments`. The gateway refund is issued server-side and provider webhooks update the final state.
+6. SMTP is optional. Configure `SMTP_*` and `MAIL_FROM` for a sandbox such as Mailtrap; `SMTP_SECURE=false` with port `587` means STARTTLS, while `true` is typically port `465`. Without SMTP settings, messages stay in the durable `email_outbox` and in-app notifications are still written. The API starts the outbox/payment-expiry worker on boot and runs it every 60 seconds.
+7. Set the `SUPER_ADMIN_*` variables before `npm run db:seed`, then log in and approve organizer applications at `/admin/organizer-applications`. Seeded passwords must be at least 12 characters.
+
+## Database setup
+
+Create the database using a PostgreSQL administrator account:
 
 ```powershell
 createdb -U postgres event_registration_db
 ```
 
-Or in `psql`: `CREATE DATABASE event_registration_db;`. Prisma expects `DATABASE_URL` in the form `postgresql://postgres:YOUR_PASSWORD@localhost:5432/event_registration_db?schema=public`.
+Or in `psql`: `CREATE DATABASE event_registration_db;`. Use a `DATABASE_URL` like `postgresql://postgres:YOUR_PASSWORD@localhost:5432/event_registration_db?schema=public`.
 
-Provision the organizer securely by adding `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` (minimum 12 characters) to your local `.env`. The seed script creates that administrator and three example upcoming events; it never creates an organizer through public signup.
+From the project root:
 
 ```powershell
-npm.cmd run db:generate
-npm.cmd run db:migrate -- --name init
-npm.cmd run db:seed
+npm install
+npm run prisma:generate
+npm run prisma:deploy
 ```
 
-## Run
-
-Run the development stack from the project root only. The root guard rejects invocations from `backend/` or `src/` so multiple sessions are not accidentally started from different working folders.
+To provision the organizer, optional super admin, and sample upcoming events, set the `ADMIN_*` variables in `.env` (`ADMIN_PASSWORD` must be at least 12 characters) and, if you need the admin console, the three `SUPER_ADMIN_*` variables as well, then run:
 
 ```powershell
+npm run db:seed
+```
+
+Optional repeatable UI fixtures:
+
+```powershell
+npm run db:seed:test-events
+```
+
+Migrations in `backend/prisma/migrations` are additive and preserve existing data. Do not run `prisma migrate reset` against a database you want to keep. To create a new development migration, use `npm run prisma:migrate -- --name <name>`.
+
+## Commands
+
+Every script is re-anchored to the project root by `scripts/run.js`, so commands work from the root, `backend/`, and `frontend/`. Launch them from inside this repository.
+
+### Root
+
+```powershell
+npm install
 npm run dev
 ```
 
-Frontend: http://127.0.0.1:5174 · API: http://localhost:8080 · Health: http://localhost:8080/api/health. Vite uses strict port 5174 and reports a clear error if another process owns it. Stop an existing project run with Ctrl+C in its terminal before starting another.
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start backend with nodemon and frontend with Vite using `concurrently` |
+| `npm run server` | Start only the backend with nodemon |
+| `npm run client` | Start only Vite on port `5174` |
+| `npm run build` | Build the production frontend into `dist/` |
+| `npm run preview` | Preview the production frontend build on port `5174` |
+| `npm run start` | Start the backend API without nodemon |
+| `npm test` | Run backend and frontend tests |
+| `npm run prisma:generate` | Generate the Prisma client |
+| `npm run prisma:migrate -- --name <name>` | Create and apply a development migration |
+| `npm run prisma:deploy` | Apply checked-in migrations without resetting data |
+| `npm run db:seed` | Seed the organizer and example events |
+| `npm run db:seed:test-events` | Seed repeatable UI test events |
 
-`dev:server` and `dev:client` remain available for individual debugging, but do not run them alongside `npm run dev`. Production frontend assets can be built with `npm run build`; set up a static host to serve `dist/` and configure `CLIENT_URL` / `VITE_API_URL` for deployment.
+### Backend workspace
 
-## Roles and accounts
+```powershell
+cd backend
+npm run dev
+```
 
-- Public signup always creates a participant. Demo participant account: sign up from the app.
-- Organizer login: the credentials you set in `ADMIN_EMAIL` / `ADMIN_PASSWORD` before running the seed command.
-- Never use a real production password in the sample environment or source control.
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Backend only, with nodemon |
+| `npm run start` | Backend API only |
+| `npm run test` | Backend integration tests only |
+| `npm run prisma:generate` | Generate the Prisma client |
+| `npm run prisma:migrate` | Development migration |
+| `npm run prisma:deploy` | Apply checked-in migrations |
 
-## API
+### Frontend workspace
+
+```powershell
+cd frontend
+npm run dev
+```
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Vite development server only |
+| `npm run build` | Production frontend build |
+| `npm run preview` | Preview the production build |
+| `npm test` | Frontend component tests only |
+
+The frontend runs at `http://127.0.0.1:5174`; the API defaults to `http://localhost:8080`. Health check: `http://localhost:8080/api/health`. Vite uses `strictPort: true`. Before starting development processes, the launcher checks ports `5174` and `8080` and refuses to start if a port is occupied; identify the listener before stopping anything. Stop the full stack with `Ctrl+C` in the terminal that started it.
+
+## Dependency integrity
+
+The root `package.json` keeps `npm audit` at zero vulnerabilities. Its `overrides` pin patched transitive versions of `deepmerge-ts`, `effect`, and `minimatch` while retaining Prisma 6 and nodemon; do not remove them without re-running `npm audit`. It also pins root Vite 6.4 so Vitest 5 and the frontend use the same Vite major version. Install scripts for esbuild and Prisma are explicitly approved in `allowScripts`; after changing dependency versions, review pending scripts with `npm approve-scripts --allow-scripts-pending` rather than disabling them globally.
+
+## API architecture
+
+Requests flow through one path:
+
+```text
+backend/src/routes/*.js
+  → controllers (request parsing and response shape)
+  → services (business rules, validation of state, transactions)
+  → repositories (Prisma queries)
+  → PostgreSQL
+```
+
+Cross-cutting concerns live in `middleware/` (authentication, role checks, errors), `validators/` (Zod schemas and UUID params), `config/` (environment, the single shared `PrismaClient`, and the sole Razorpay SDK wrapper), `utils/` (typed HTTP errors, money and secret-redacted logs), and `jobs/` (scheduled reminders). The active super-admin module uses the same chain through `validators/adminValidators.js`, `services/adminService.js`, and `repositories/adminRepository.js`. There is exactly one `new PrismaClient()` in the codebase.
+
+The frontend uses `frontend/src/services/api.js` as the single Axios instance with the env-based base URL and auth interceptor. Feature services call that client; components and pages do not embed backend URLs or secrets. Route composition lives in `frontend/src/routes/AppRoutes.jsx`.
+
+## UI and validation
+
+The Gather design tokens are defined in `frontend/src/styles/global.css`: primary `#5144E8`, secondary `#7939E8`, ink `#17243A`, canvas `#F7F8FC`, and white. Light and dark themes are persisted per account in `user_preferences` and applied through `data-theme`. Shared UI primitives in `frontend/src/components/common/ui.jsx` cover buttons, fields, loading and skeleton states, empty/error states, confirmation modals, toasts, tables, and pagination.
+
+Forms use `frontend/src/utils/validation.js` for matching client-side and server-side rules. `frontend/src/services/api.js` converts Zod issue paths into per-field errors. Every form shows inline errors, disables its submit button while saving, preserves entered values on failure, and surfaces server messages in a visible notice without logging secrets.
 
 All endpoints return JSON shaped as `{ success, data?, message? }`.
 
@@ -76,30 +245,89 @@ All endpoints return JSON shaped as `{ success, data?, message? }`.
 | POST | `/api/auth/register` | Public | Create participant account |
 | POST | `/api/auth/login` | Public | Login and receive JWT |
 | GET | `/api/auth/me` | Authenticated | Current account |
-| GET | `/api/events?q=&location=&page=&limit=` | Public | Upcoming events and available seats |
+| GET | `/api/health` | Public | Health check |
+| GET | `/api/events` | Public | Events with search, date, availability, and pagination filters |
 | GET | `/api/events/:id` | Public | Event details |
 | POST | `/api/events` | Organizer | Create event |
 | PUT | `/api/events/:id` | Organizer | Update event |
-| DELETE | `/api/events/:id` | Organizer | Delete event without active registrations |
-| POST | `/api/registrations/:eventId` | Participant | Register, with event row lock |
-| GET | `/api/registrations/my` | Participant | View own registrations |
+| PATCH / DELETE | `/api/events/:id` | Organizer | Cancel event, retaining history |
+| GET | `/api/events/:eventId/registrations` | Organizer | Attendee list |
+| POST | `/api/registrations/:eventId` | Participant | Register with row lock and capacity check |
+| GET | `/api/registrations/my` | Participant | Own registrations |
 | DELETE | `/api/registrations/:registrationId` | Participant | Cancel own registration |
-| GET | `/api/events/:eventId/registrations` | Organizer | Active attendee list |
-| GET | `/api/organizer/dashboard` | Organizer | Event, seat, activity, and registration summary |
-| GET | `/api/health` | Public | Health check |
+| GET | `/api/organizer/dashboard` | Organizer | Dashboard summary |
+| GET | `/api/organizer/events` | Organizer | Filtered organizer event list |
+| GET | `/api/organizer/history` | Organizer | Organizer activity history |
+| GET | `/api/organizer/feedback` | Organizer | Organizer feedback |
+| PATCH | `/api/organizer/events/:id/attendance/:registrationId` | Organizer | Update attendance |
+| GET | `/api/search` | Authenticated | Role-aware global search |
+| GET | `/api/participant/dashboard` | Participant | Registration counts |
+| GET | `/api/notifications` | Authenticated | Paginated notification center |
+| GET | `/api/notifications/unread-count` | Authenticated | Unread count |
+| PATCH | `/api/notifications/read-all` | Authenticated | Mark all read |
+| POST | `/api/notifications/bulk-read` | Authenticated | Mark selected read |
+| DELETE | `/api/notifications/bulk-delete` | Authenticated | Delete selected notices |
+| PATCH | `/api/notifications/:id/read` | Authenticated | Mark one read |
+| PATCH | `/api/notifications/:id/unread` | Authenticated | Mark one unread |
+| DELETE | `/api/notifications/:id` | Authenticated | Delete one notice |
+| GET / POST / DELETE | `/api/subscriptions` | Participant | New-event subscription state |
+| POST | `/api/feedback` | Participant | Submit feedback after an attended event ends |
+| GET / PUT | `/api/profile` | Authenticated | Profile |
+| PUT | `/api/profile/password` | Authenticated | Change password; earlier password-bound tokens stop working |
+| GET / POST / DELETE | `/api/profile/photo` | Authenticated | Read, upload, or remove a profile photo (2 MB PNG/JPEG/WebP, content sniffed) |
+| GET / PUT | `/api/settings/preferences` | Authenticated | Theme and notification preferences |
+| GET / POST | `/api/tickets/events/:eventId`, `/api/tickets/organizer/events/:eventId` | Public / Organizer | Ticket catalog browsing and management |
+| GET | `/api/payments/config` | Authenticated | Gateway availability and public Razorpay key ID |
+| POST | `/api/payments/orders` | Participant | Price server-side, hold seats, create a gateway order or confirm a free order |
+| GET | `/api/payments/orders`, `/api/payments/orders/:orderId` | Participant | Own orders and authoritative order detail |
+| POST | `/api/payments/verify` | Participant | Verify checkout HMAC, re-read the captured payment, then fulfill |
+| POST | `/api/payments/:orderId/failure`, `/api/payments/:orderId/cancel` | Participant | Own-order failure/cancellation with seat release |
+| GET | `/api/payments/tickets`, `/api/payments/documents` | Participant | Signed QR tickets and receipts/tax invoices |
+| POST | `/api/payments/refunds` | Participant / Organizer / Super admin | Request a refund for an owned paid order |
+| GET | `/api/payments/refunds/pending` | Organizer / Super admin | Scoped pending refund queue |
+| POST | `/api/payments/refunds/:id/process`, `/api/payments/refunds/:id/reject` | Super admin | Approve once through the gateway, or reject |
+| GET | `/api/payments/organizer/analytics`, `/api/payments/organizer/orders`, `/api/payments/organizer/payments` | Organizer | Scoped finance views |
+| POST | `/api/payments/tickets/verify` | Organizer / Super admin | Check in a signed QR ticket |
+| GET | `/api/payments/admin/analytics`, `/api/payments/admin/payments`, `/api/payments/admin/payments/export` | Super admin | Platform-wide reporting and CSV export |
+| POST | `/api/payments/webhook` | Public, HMAC-signed | Razorpay webhook with signature verification and idempotency |
+
+Public event details include approved, published, and completed events, including past events. Cancelled and unpublished events stay private to their organizer. All list endpoints that can grow return a named list (`events`, `registrations`, `activities`, or `notifications`) plus `pagination`, with bounded `page`/`limit` values. Validation failures return `{ success: false, errors: [{ path, message }] }`, which the frontend maps to individual fields.
+
+`SUPER_ADMIN` login is enabled, `/api/admin` is mounted for platform management, and `/admin/*` uses `AdminLayout` with a super-admin-only route guard. Organizer signup creates an inactive `ADMIN` with `organizerStatus: PENDING`; a super admin approves or rejects the application before that account can log in. The earlier legacy admin module was folded into this active layered implementation rather than kept as a second auth path.
 
 ## Data and concurrency
 
-Prisma models use UUID primary keys, unique email and event/participant pairs, indexes, and explicit delete behavior. Registration is performed in a PostgreSQL transaction after `SELECT ... FOR UPDATE` locks the event row. Capacity and duplicate status are checked under that lock. Re-registration changes the existing cancelled row back to `REGISTERED`; cancellation takes the same lock, freeing capacity safely. The initial SQL migration is checked in under `backend/prisma/migrations`.
+Prisma models use UUID primary keys, unique email and event/participant pairs, indexes, and explicit delete behavior. Registration runs in a PostgreSQL transaction after `SELECT ... FOR UPDATE` locks the event row; capacity and duplicate status are checked under that lock. Re-registration reactivates a cancelled row, and cancellation uses the same lock to release a seat safely. Activity logs preserve registration, cancellation, and reactivation history even though the unique event/participant constraint keeps one registration row per pair. Dates in event filters are bound as timezone-free UTC values because `event_date` is `TIMESTAMP WITHOUT TIME ZONE`.
+
+Checkout also runs under the event row lock. Capacity counts seats, not rows: one registration can reserve several seats through `order.quantity`, and one signed QR ticket is issued per seat. Pending, failed, expired, cancelled, paid and refunded orders have explicit state transitions; failure, cancellation and expiry use conditional updates so a late callback can never overwrite a verified payment. The trusted fulfillment transaction re-checks the order under a row lock, requires a captured gateway payment with matching amount, currency and refund status, prevents payment reuse, issues tickets/documents once, and queues notifications outside the transaction. Refunds reserve the remaining captured amount under a payment row lock, and only one approval can claim a request for the gateway call.
+
+Notifications respect user preferences and suppress identical event/registration-linked messages created within a five-minute window. Notification delivery is isolated from the primary transaction so a notification failure cannot roll back a successful registration or payment. The 24-hour reminder job runs at startup and every minute, checks each user/event/type once, and catches events missed during a short restart; long outages past the reminder window are not replayed. New JWTs include a password fingerprint so changing a password invalidates previously issued tokens. Confirmation email is durable in `email_outbox`; its optional SMTP worker claims rows with `FOR UPDATE SKIP LOCKED`, so multiple workers do not send the same message twice.
+
+The optional `users.photoUrl` column is additive and server-written; upload filenames are derived from the authenticated user id and file content is checked against the declared image type. Two database-level objects are represented in checked-in migration SQL but not expressed in `schema.prisma`: the `events_capacity_check` constraint and the partial unique index used for reminder deduplication. `prisma migrate deploy` applies all eight checked-in migrations on a fresh database and is non-destructive on an existing one; avoid regenerating migrations with `prisma migrate dev` against a drifted schema unless you review the generated SQL. Migration SQL must be UTF-8 without a BOM because PostgreSQL rejects a leading byte-order mark.
 
 ## Tests
 
-With a migrated test database configured in `.env`, run:
+With PostgreSQL running and migrations applied:
 
 ```powershell
-npm.cmd test
+npm test
 ```
 
-The event list also accepts `startDate`, `endDate`, and `availableOnly=true` filters. Organizer dashboard data includes upcoming-event totals, active registration counts, available seats, and recent registration activity.
+Root tests run both workspaces; `npm test` from `backend/` or `frontend/` runs only that workspace. The current suite has 86 passing tests across 14 files. It exercises authentication, role authorization, token invalidation after password changes, strict boolean/UUID/pagination validation, country-aware mobile numbers, participant input defaults, shared form validators and accessible controls, real-data dashboard analytics, event capacity edits, duplicate registration, cancellation ownership and seat release, reactivation, date/availability filtering, notifications, preferences, post-event feedback, and two simultaneous requests for the final seat. Payment coverage includes signed QR tamper rejection, signature failure, free checkout with one ticket per seat and idempotent replay, ownership checks, legacy paid-event gating, currency/refund rejection, signed webhook replay/retry, and a concurrent refund approval race. Integration tests create and clean up uniquely named records in the configured database; provider calls are stubbed only in those tests, never in application code.
 
-The integration suite exercises authentication, organizer authorization, event capacity edits, duplicate registration, cancellation ownership and seat release, reactivation, date/availability filtering, and two simultaneous requests for the final seat. Tests create and clean up their own uniquely named records in the configured database.
+The production build succeeds with route-level code splitting (dashboards, forms, settings, notifications, checkout and tickets load as separate chunks). Prisma validation, client generation and migration deployment were re-run after the ticketing migration; `npm audit` previously reported 0 vulnerabilities. Earlier headless sweeps covered public, participant, organizer and admin layouts across 320–1920 px with no console errors, warnings, exceptions, rate-limit responses, or horizontal overflow; mobile layouts use a compact navbar with a slide-out menu and single-column cards/tables. Vitest uses the thread pool to avoid intermittent worker-fork crashes on Windows/OneDrive. The newly added payment pages compile in the production bundle; a live browser and Razorpay sandbox sweep still requires keys and a public webhook endpoint.
+
+## Troubleshooting
+
+- **`Port 5174 is already in use` / `Port 8080 is already in use`**: another process owns the port. Identify it before stopping anything, or change `PORT` in `.env`.
+- **`Development commands must be launched inside the Eventora project`**: `cd` into the project root, `backend/`, or `frontend/` and retry.
+- **`DATABASE_URL and a JWT_SECRET of at least 32 characters are required`**: check the root `.env` (or an optional `backend/.env` override).
+- **`Database connection failed`**: PostgreSQL is not running, `DATABASE_URL` is wrong, or migrations have not been applied. Run `npm run prisma:deploy`.
+- **`Internal server error` in the browser**: check that `VITE_API_URL` points to the API base URL including `/api`.
+- **Missing Tailwind styles after a config change**: confirm `frontend/tailwind.config.js` points at `frontend/index.html` and `frontend/src/**/*.{js,jsx}`.
+- **Stale processes after a forced terminal close**: check listeners on `5174` and `8080` and terminate only identified project processes.
+- **`EBUSY` from Vite on a Windows/OneDrive checkout**: a cloud-sync lock briefly held a watched CSS file. Restart the dev stack; if it recurs, pause syncing for `frontend/src` or move the checkout outside OneDrive.
+
+## Scope notes
+
+`/admin/*` and `/api/admin/*` are active and restricted to `SUPER_ADMIN`; organizer signup creates a pending account that requires approval before login. There is still no forgot-password flow, so that behavior was not invented. The unwired legacy components in `PlatformPages.jsx` and `AccountPages.jsx` are preserved for data compatibility; active routes use the newer pages, so the one remaining `window.confirm` lives only in that dead `Dashboard` export. Pixel-perfect comparison against an external screenshot is a manual review step. Long backend downtime beyond the reminder window is not replayed, because reminders are keyed to a 24-hour look-ahead rather than a durable outbox. Live Razorpay checkout, webhook and refund verification remains intentionally outstanding until sandbox keys and a public HTTPS webhook URL are supplied; no fake success path was added.

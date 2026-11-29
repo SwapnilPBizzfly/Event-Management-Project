@@ -1,6 +1,37 @@
-const { PrismaClient } = require('@prisma/client'); const { registerForEvent } = require('../services/registrationService');
-const prisma = new PrismaClient();
-async function create(req, res, next) { try { const registration = await registerForEvent(req.params.eventId, req.user.id); res.status(201).json({ success: true, data: { registration } }); } catch(e) { next(e); } }
-async function mine(req, res, next) { try { const registrations = await prisma.registration.findMany({ where: { participantId: req.user.id }, include: { event: { include: { organizer: { select: { name: true } } } } }, orderBy: { registeredAt: 'desc' } }); res.json({ success: true, data: { registrations } }); } catch(e) { next(e); } }
-async function cancel(req, res, next) { try { const item = await prisma.registration.findFirst({ where: { id: req.params.registrationId, participantId: req.user.id } }); if (!item) return res.status(404).json({ success: false, message: 'Registration not found' }); if (item.status === 'CANCELLED') return res.status(409).json({ success: false, message: 'Registration is already cancelled' }); const result = await prisma.$transaction(async (tx) => { await tx.$queryRaw`SELECT id FROM events WHERE id = ${item.eventId}::uuid FOR UPDATE`; return tx.registration.update({ where: { id: item.id }, data: { status: 'CANCELLED' } }); }); res.json({ success: true, data: { registration: result } }); } catch(e) { next(e); } }
+'use strict';
+
+const registrationService = require('../services/registrationService');
+const { registrationListQuerySchema } = require('../validators');
+const { participantInput } = require('../utils/participantInput');
+
+async function create(req, res, next) {
+  try {
+    const registration = await registrationService.create(
+      req.params.eventId,
+      req.user,
+      participantInput(req.user, req.body),
+    );
+    res.status(201).json({ success: true, data: { registration } });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function mine(req, res, next) {
+  try {
+    res.json({ success: true, data: await registrationService.mine(req.user, registrationListQuerySchema.parse(req.query)) });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function cancel(req, res, next) {
+  try {
+    const registration = await registrationService.cancel(req.params.registrationId, req.user);
+    res.json({ success: true, data: { registration } });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = { create, mine, cancel };
