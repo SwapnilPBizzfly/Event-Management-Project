@@ -9,6 +9,10 @@ Eventora is a responsive event discovery, ticketing and registration platform wi
 - **Database:** PostgreSQL with Prisma 6.19
 - **Tests/tooling:** Vitest 5, Supertest, Testing Library, nodemon, concurrently
 
+## Deployment
+
+See [DEPLOYMENT.md](DEPLOYMENT.md) for the full Vercel (frontend) + Render (backend) + Neon (Postgres) click-through guide. Root `vercel.json` and `render.yaml` hold the platform configuration.
+
 ## Repository structure
 
 ```text

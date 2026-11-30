@@ -18,11 +18,21 @@ const eventImageService = require('./services/eventImageService');
 const { errorHandler } = require('./middleware/errorMiddleware');
 
 const app = express();
+// Render terminates TLS at its edge. Trusting one hop keeps rate limits keyed
+// to the client IP rather than the proxy address. Keep it off locally so a
+// client cannot spoof its IP with X-Forwarded-For.
+if (config.nodeEnv === 'production') app.set('trust proxy', 1);
+
+// CLIENT_URL may hold more than one origin (for example production plus a
+// Vercel preview URL). Localhost origins are only convenient in development.
+const configuredOrigins = String(config.clientUrl || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 const allowedOrigins = [...new Set([
-  config.clientUrl,
-  'http://localhost:5174',
-  'http://127.0.0.1:5174',
-].filter(Boolean))];
+  ...configuredOrigins,
+  ...(config.nodeEnv === 'production' ? [] : ['http://localhost:5174', 'http://127.0.0.1:5174']),
+])];
 
 app.use(helmet());
 app.use(cors({ origin: allowedOrigins }));

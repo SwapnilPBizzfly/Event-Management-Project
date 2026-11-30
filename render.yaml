@@ -1,0 +1,39 @@
+# Render Blueprint for the Eventora API.
+# Create the service via Dashboard > New > Blueprint and fill in the
+# sync:false values with the Neon connection strings and your domains.
+# See DEPLOYMENT.md for the full click-through guide.
+services:
+  - type: web
+    name: eventora-api
+    runtime: node
+    plan: free
+    region: oregon
+    branch: main
+    rootDir: .
+    buildCommand: npm install --include=dev && npm run prisma:generate && DATABASE_URL="$DIRECT_URL" npm run prisma:deploy
+    # Start the API directly instead of the dev-oriented `npm run start`, which
+    # probes ports and can silently exit if it sees one occupied.
+    startCommand: node backend/src/server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      # Direct (non-pooler) Neon URL. Prisma Migrate needs a direct connection;
+      # the API keeps using the pooled DATABASE_URL at runtime.
+      - key: DIRECT_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: TWO_FACTOR_ENCRYPTION_KEY
+        generateValue: true
+      # Exact Vercel origin(s), comma-separated, with no trailing slash.
+      - key: CLIENT_URL
+        sync: false
+      # Exact Render origin, used for absolute asset URLs.
+      - key: PUBLIC_API_URL
+        sync: false
+      # Ephemeral on the free plan; see DEPLOYMENT.md for persistent storage.
+      - key: UPLOAD_DIR
+        value: /opt/render/project/src/backend/uploads
