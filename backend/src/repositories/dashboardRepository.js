@@ -2,6 +2,7 @@
 
 const { prisma } = require('../config/prisma');
 const { ACTIVE_PAYMENT_STATUSES } = require('../utils/capacity');
+const { organizerHistoryWhere } = require('./activityLogRepository');
 
 const ACTIVE_STATUSES = [...ACTIVE_PAYMENT_STATUSES];
 
@@ -104,13 +105,12 @@ function feedbackCount(organizerId, range = {}) {
 }
 
 function activitySummary(organizerId, take = 8) {
+  // Match the organizer history page: logs are visible when they are owned by
+  // the organizer or attached to one of their events.
+  const where = organizerHistoryWhere({ organizerId, includeTestData: false });
   return prisma.$transaction([
-    prisma.activityLog.findMany({
-      where: { adminId: organizerId, isTestData: false },
-      orderBy: { createdAt: 'desc' },
-      take,
-    }),
-    prisma.activityLog.count({ where: { adminId: organizerId, isTestData: false } }),
+    prisma.activityLog.findMany({ where, orderBy: { createdAt: 'desc' }, take }),
+    prisma.activityLog.count({ where }),
   ]).then(([activities, count]) => ({ activities, count }));
 }
 
