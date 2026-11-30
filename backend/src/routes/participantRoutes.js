@@ -5,6 +5,11 @@ const rateLimit = require('express-rate-limit');
 const { authenticate } = require('../middleware/authMiddleware');
 const { allowRoles } = require('../middleware/roleMiddleware');
 const controller = require('../controllers/participantAccountController');
+const eventController = require('../controllers/eventController');
+const ticketController = require('../controllers/ticketController');
+const registrationController = require('../controllers/registrationController');
+const checkoutController = require('../controllers/checkoutController');
+const { uuidParam } = require('../validators/validateUuid');
 
 // Sensitive account writes get their own ceiling in addition to the global
 // write limiter. Tests use a high limit so many accounts can be created in a
@@ -47,5 +52,16 @@ router.post('/two-factor/verify', sensitiveWriteLimit, controller.verifyTwoFacto
 router.post('/two-factor/disable', sensitiveWriteLimit, controller.disableTwoFactor);
 router.post('/two-factor/recovery-codes', sensitiveWriteLimit, controller.regenerateRecoveryCodes);
 router.post('/two-factor/recovery', sensitiveWriteLimit, controller.recoverTwoFactor);
+
+// Requested participant resource paths. They reuse the public event/ticket and
+// owned registration controllers; no registration or pricing rule is duplicated.
+router.get('/events', eventController.list);
+router.get('/events/:id', uuidParam('id'), eventController.get);
+router.get('/events/:eventId/tickets', uuidParam('eventId'), ticketController.listPublic);
+router.get('/registrations', registrationController.mine);
+router.post('/registrations', sensitiveWriteLimit, registrationController.createFromBody);
+router.get('/registrations/:registrationId', uuidParam('registrationId'), registrationController.detail);
+router.post('/registrations/:registrationId/cancel', sensitiveWriteLimit, uuidParam('registrationId'), registrationController.cancel);
+router.get('/payments', checkoutController.mine);
 
 module.exports = router;

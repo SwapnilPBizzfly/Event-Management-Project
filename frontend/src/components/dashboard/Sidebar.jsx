@@ -17,7 +17,6 @@ export default function Sidebar({ open = false, collapsed = false, onClose = () 
   const role = user?.role || 'PARTICIPANT';
   const groups = useMemo(() => getNavigationForRole(role), [role]);
   const roleMeta = getRoleMeta(role);
-  const homeTo = role === 'ORGANIZER' ? '/organizer/dashboard' : '/participant/dashboard';
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -52,6 +51,7 @@ export default function Sidebar({ open = false, collapsed = false, onClose = () 
   }, [location.pathname]);
 
   const isCompact = collapsed && !mobileView;
+  const isDrawer = mobileView && open;
 
   const signOut = () => {
     logout();
@@ -65,12 +65,13 @@ export default function Sidebar({ open = false, collapsed = false, onClose = () 
       className={`app-sidebar ${open ? 'is-open' : ''} ${isCompact ? 'is-collapsed' : ''}`}
       aria-label={`${roleMeta.label} navigation`}
       aria-hidden={mobileView && !open ? 'true' : undefined}
+      role={isDrawer ? 'dialog' : undefined}
+      aria-modal={isDrawer ? 'true' : undefined}
     >
       <SidebarHeader
         collapsed={isCompact}
         onToggle={onToggle}
         onClose={onClose}
-        homeTo={homeTo}
       />
 
       <SidebarNavigation

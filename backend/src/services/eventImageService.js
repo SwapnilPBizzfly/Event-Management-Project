@@ -18,6 +18,7 @@ const ALLOWED = new Map([
   ['image/webp', 'webp'],
 ]);
 const MIME_TYPES = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
+const STATIC_PREFIX = '/uploads/events';
 const UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR || path.resolve(__dirname, '..', '..', 'uploads'), 'events');
 const STORED_NAME = /^[0-9a-f-]{36}\.(png|jpg|webp)$/i;
 
@@ -119,4 +120,4 @@ async function remove(storedName) {
   await fs.unlink(path.join(UPLOAD_DIR, storedName)).catch(() => {});
 }
 
-module.exports = { prepare, write, read, remove, MAX_SIZE, UPLOAD_DIR };
+module.exports = { prepare, write, read, remove, MAX_SIZE, UPLOAD_DIR, STATIC_PREFIX };

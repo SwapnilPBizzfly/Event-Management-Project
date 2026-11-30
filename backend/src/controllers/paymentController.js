@@ -15,6 +15,7 @@ const documentService = require('../services/documentService');
 const orderRepository = require('../repositories/orderRepository');
 const paymentRepository = require('../repositories/paymentRepository');
 const documentRepository = require('../repositories/documentRepository');
+const refundRepository = require('../repositories/refundRepository');
 const gateway = require('../config/gateway');
 const { httpError } = require('../utils/httpError');
 
@@ -68,7 +69,13 @@ async function mine(req, res, next) {
 
 async function detail(req, res, next) {
   try {
-    res.json({ success: true, data: { order: await checkoutService.detail(req.params.orderId, req.user.id) } });
+    res.json({ success: true, data: { order: await checkoutService.detail(req.params.orderId, req.user) } });
+  } catch (error) { next(error); }
+}
+
+async function organizerDetail(req, res, next) {
+  try {
+    res.json({ success: true, data: { order: await checkoutService.detail(req.params.orderId, req.user) } });
   } catch (error) { next(error); }
 }
 
@@ -166,22 +173,119 @@ async function organizerAnalytics(req, res, next) {
   return handle(() => paymentService.analytics({ organizerId: req.user.id }), res, next);
 }
 
+async function organizerRefunds(req, res, next) {
+  return handle(async () => {
+    const query = paymentListQuerySchema.parse(req.query);
+    const [refunds, total] = await refundRepository.listForOrganizer(req.user.id, query);
+    return {
+      refunds: refunds.map((refund) => ({
+        id: refund.id,
+        orderId: refund.orderId,
+        orderNumber: refund.order?.orderNumber,
+        eventTitle: refund.order?.event?.title,
+        participantName: refund.requestedBy?.name || refund.order?.participant?.name,
+        participantEmail: refund.requestedBy?.email || refund.order?.participant?.email,
+        amount: Number(refund.amount).toFixed(2),
+        status: refund.status,
+        reason: refund.reason,
+        gatewayRefundId: refund.gatewayRefundId,
+        createdAt: refund.createdAt,
+        processedAt: refund.processedAt,
+      })),
+      pagination: { page: query.page, limit: query.limit, total },
+    };
+  }, res, next);
+}
+
+function csvValue(value) {
+  const text = String(value ?? '');
+  if (/[",\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+  return text;
+}
+
 async function organizerOrders(req, res, next) {
   try {
     const query = paymentListQuerySchema.parse(req.query);
     const [orders, total] = await orderRepository.listForOrganizer(req.user.id, query);
     res.json({
       success: true,
-      data: { orders: orders.map((order) => checkoutService.checkoutView(order).order), pagination: { page: query.page, limit: query.limit, total } },
+      data: {
+        orders: orders.map((order) => {
+          const payment = Array.isArray(order.payments) ? order.payments[0] : null;
+          return {
+            ...checkoutService.checkoutView(order).order,
+            participantName: order.participant?.name || '',
+            participantEmail: order.participant?.email || '',
+            paymentMethod: payment?.method || (Number(order.total) === 0 ? 'FREE' : ''),
+            transactionId: payment?.gatewayPaymentId || '',
+            paymentStatus: payment?.status || '',
+            createdAt: order.createdAt,
+            paidAt: order.paidAt,
+            expiresAt: order.expiresAt,
+          };
+        }),
+        pagination: { page: query.page, limit: query.limit, total },
+      },
     });
+  } catch (error) { next(error); }
+}
+
+async function organizerExport(req, res, next) {
+  try {
+    const query = paymentListQuerySchema.parse(req.query);
+    const payments = await paymentRepository.exportForOrganizer(req.user.id, query);
+    const header = ['Order', 'Event', 'Participant', 'Email', 'Ticket', 'Qty', 'Amount', 'Currency', 'Payment Status', 'Order Status', 'Method', 'Transaction', 'Date'];
+    const rows = payments.map((payment) => [
+      payment.order?.orderNumber,
+      payment.order?.event?.title,
+      payment.order?.participant?.name,
+      payment.order?.participant?.email,
+      payment.order?.ticketCategory?.name,
+      payment.order?.quantity,
+      Number(payment.amount).toFixed(2),
+      payment.currency,
+      payment.status,
+      payment.order?.status,
+      payment.method,
+      payment.gatewayPaymentId,
+      payment.createdAt?.toISOString?.() || payment.createdAt,
+    ]);
+    const csv = [header, ...rows].map((row) => row.map(csvValue).join(',')).join('\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="eventora-payments-export.csv"');
+    res.send(csv);
   } catch (error) { next(error); }
 }
 
 async function organizerPayments(req, res, next) {
   try {
     const query = paymentListQuerySchema.parse(req.query);
-    const payments = await paymentRepository.listForOrganizer(req.user.id, query);
-    res.json({ success: true, data: { payments } });
+    const [payments, total] = await paymentRepository.listForOrganizer(req.user.id, query);
+    res.json({
+      success: true,
+      data: {
+        payments: payments.map((payment) => ({
+          id: payment.id,
+          transactionId: payment.gatewayPaymentId,
+          orderId: payment.orderId,
+          orderNumber: payment.order?.orderNumber,
+          eventId: payment.order?.event?.id,
+          eventTitle: payment.order?.event?.title,
+          participantName: payment.order?.participant?.name,
+          participantEmail: payment.order?.participant?.email,
+          ticketType: payment.order?.ticketCategory?.name,
+          amount: Number(payment.amount).toFixed(2),
+          currency: payment.currency,
+          method: payment.method,
+          status: payment.status,
+          createdAt: payment.createdAt,
+          paidAt: payment.paidAt,
+          errorCode: payment.errorCode,
+          errorMessage: payment.errorMessage,
+        })),
+        pagination: { page: query.page, limit: query.limit, total },
+      },
+    });
   } catch (error) { next(error); }
 }
 
@@ -212,7 +316,10 @@ module.exports = {
   processRefund,
   rejectRefund,
   organizerAnalytics,
+  organizerDetail,
   organizerOrders,
   organizerPayments,
+  organizerRefunds,
+  organizerExport,
   webhook,
 };

@@ -3,6 +3,7 @@
 const { Prisma } = require('@prisma/client');
 const { prisma } = require('../config/prisma');
 const registrationRepository = require('./registrationRepository');
+const activityLogRepository = require('./activityLogRepository');
 
 // Include the order quantity so capacity is always measured in seats rather
 // than registration rows (an order may reserve several seats at once).
@@ -10,11 +11,29 @@ const activeRegistrationSelect = {
   id: true,
   participantId: true,
   paymentStatus: true,
+  quantity: true,
   order: { select: { quantity: true } },
 };
 
 const publicInclude = {
   organizer: { select: { name: true } },
+  eventTicket: { select: { ticketType: true, price: true, currency: true, minQuantity: true, maxQuantity: true } },
+  // Public-facing venue metadata powers the event header and map link. The
+  // private meeting URL/instructions stay out of anonymous responses.
+  eventVenue: {
+    select: {
+      venueType: true,
+      venueName: true,
+      address: true,
+      city: true,
+      state: true,
+      postalCode: true,
+      meetingPlatform: true,
+    },
+  },
+  registrationSettings: {
+    select: { enableOnlineRegistration: true, allowRegistrationCancellation: true },
+  },
   registrations: { where: { status: 'REGISTERED' }, select: activeRegistrationSelect },
 };
 
@@ -40,7 +59,7 @@ function buildPublicWhere(filters) {
     // Same seat-based rule as the transactional registration check. Pending
     // orders hold seats; expired/failed/refunded orders do not.
     parts.push(Prisma.sql`(registration_deadline IS NULL OR registration_deadline > NOW()) AND capacity > (
-      SELECT COALESCE(SUM(COALESCE(o.quantity, 1)), 0)
+      SELECT COALESCE(SUM(COALESCE(o.quantity, r.quantity, 1)), 0)
       FROM registrations r LEFT JOIN orders o ON o.id = r.order_id
       WHERE r.event_id = events.id AND r.status = 'REGISTERED'
         AND r.payment_status IN ('NOT_REQUIRED', 'PENDING', 'PAID')
@@ -74,21 +93,81 @@ function findPublicDetail(id, publicOnly = true) {
     include: {
       organizer: { select: { name: true } },
       category: true,
+      eventTicket: { select: { ticketType: true, price: true, currency: true, minQuantity: true, maxQuantity: true } },
+      eventVenue: {
+        select: {
+          venueType: true,
+          venueName: true,
+          address: true,
+          city: true,
+          state: true,
+          postalCode: true,
+          meetingPlatform: true,
+        },
+      },
+      registrationSettings: {
+        select: { enableOnlineRegistration: true, allowRegistrationCancellation: true },
+      },
       registrations: { where: { status: 'REGISTERED' }, select: activeRegistrationSelect },
     },
   });
 }
 
+function findAvailability(id) {
+  return prisma.event.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      title: true,
+      status: true,
+      eventDate: true,
+      endAt: true,
+      registrationDeadline: true,
+      registrationStartAt: true,
+      capacity: true,
+      collectMoney: true,
+      amountPerPerson: true,
+      eventTicket: { select: { ticketType: true, price: true } },
+      taxRate: true,
+      taxLabel: true,
+    },
+  });
+}
+
 function findOwnedId(id, organizerId) {
-  return prisma.event.findFirst({ where: { id, organizerId }, select: { id: true } });
+  return prisma.event.findFirst({
+    where: { id, organizerId },
+    select: { id: true, imageFile: true, imageMimeType: true },
+  });
 }
 
 function createWithLog(data, organizerId) {
   return prisma.$transaction(async (tx) => {
     const created = await tx.event.create({ data: { ...data, organizerId } });
-    await tx.activityLog.create({
-      data: { adminId: organizerId, action: 'EVENT_CREATED', description: `Created event ${created.title}.` },
-    });
+    await activityLogRepository.create({
+      adminId: organizerId,
+      actorId: organizerId,
+      actorRole: 'ORGANIZER',
+      eventId: created.id,
+      action: 'EVENT_CREATED',
+      activityType: 'EVENT_CREATED',
+      description: `Created event ${created.title}.`,
+      entityType: 'EVENT',
+      entityId: created.id,
+    }, tx);
+    if (created.status === 'PUBLISHED') {
+      await activityLogRepository.create({
+        adminId: organizerId,
+        actorId: organizerId,
+        actorRole: 'ORGANIZER',
+        eventId: created.id,
+        action: 'EVENT_PUBLISHED',
+        activityType: 'EVENT_PUBLISHED',
+        description: `Published event ${created.title}.`,
+        entityType: 'EVENT',
+        entityId: created.id,
+      }, tx);
+    }
     return created;
   });
 }
@@ -117,9 +196,30 @@ function updateWithLock(id, organizerId, data) {
       where: { id: current.id },
       data: { ...data, status: rows[0].status },
     });
-    await tx.activityLog.create({
-      data: { adminId: organizerId, action: 'EVENT_EDITED', description: `Updated event ${updated.title}.` },
-    });
+    await activityLogRepository.create({
+      adminId: organizerId,
+      actorId: organizerId,
+      actorRole: 'ORGANIZER',
+      eventId: updated.id,
+      action: 'EVENT_UPDATED',
+      activityType: 'EVENT_UPDATED',
+      description: `Updated event ${updated.title}.`,
+      entityType: 'EVENT',
+      entityId: updated.id,
+    }, tx);
+    if (data.status === 'PUBLISHED' && rows[0].status !== 'PUBLISHED') {
+      await activityLogRepository.create({
+        adminId: organizerId,
+        actorId: organizerId,
+        actorRole: 'ORGANIZER',
+        eventId: updated.id,
+        action: 'EVENT_PUBLISHED',
+        activityType: 'EVENT_PUBLISHED',
+        description: `Published event ${updated.title}.`,
+        entityType: 'EVENT',
+        entityId: updated.id,
+      }, tx);
+    }
     return { event: updated, count };
   });
 }
@@ -155,9 +255,17 @@ async function cancelWithLog(event, organizerId) {
       return false;
     }
     await tx.event.update({ where: { id: event.id }, data: { status: 'CANCELLED' } });
-    await tx.activityLog.create({
-      data: { adminId: organizerId, action: 'EVENT_CANCELLED', description: `Cancelled event ${event.title}.` },
-    });
+    await activityLogRepository.create({
+      adminId: organizerId,
+      actorId: organizerId,
+      actorRole: 'ORGANIZER',
+      eventId: event.id,
+      action: 'EVENT_CANCELLED',
+      activityType: 'EVENT_CANCELLED',
+      description: `Cancelled event ${event.title}.`,
+      entityType: 'EVENT',
+      entityId: event.id,
+    }, tx);
     return true;
   });
 }
@@ -178,6 +286,7 @@ async function findAttendees(eventId, organizerId, filters = {}) {
   const where = {
     eventId,
     ...(filters.status ? { status: filters.status } : {}),
+    ...(filters.paymentStatus ? { paymentStatus: filters.paymentStatus } : {}),
     ...(filters.attendance ? { attendance: filters.attendance } : {}),
     ...(filters.registrationId ? { id: filters.registrationId } : {}),
     ...(contains
@@ -188,8 +297,10 @@ async function findAttendees(eventId, organizerId, filters = {}) {
             { emailSnapshot: contains },
             { mobile: contains },
             { organization: contains },
+            { registrationNumber: contains },
             { participant: { name: contains } },
             { participant: { email: contains } },
+            { ticketCategory: { name: contains } },
           ],
         }
       : {}),
@@ -197,7 +308,10 @@ async function findAttendees(eventId, organizerId, filters = {}) {
   const [registrations, total, activeRegistrations] = await Promise.all([
     prisma.registration.findMany({
       where,
-      include: { participant: { select: { name: true, email: true } } },
+      include: {
+        participant: { select: { name: true, email: true } },
+        ticketCategory: { select: { name: true, code: true } },
+      },
       orderBy: { registeredAt: 'asc' },
       skip: ((filters.page || 1) - 1) * (filters.limit || 100),
       take: filters.limit || 100,
@@ -296,6 +410,7 @@ module.exports = {
   likePattern,
   listPublic,
   findPublicDetail,
+  findAvailability,
   findOwnedId,
   createWithLog,
   lockEvent,

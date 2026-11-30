@@ -20,7 +20,10 @@ function listOwned(eventId, organizerId) {
 }
 
 function findById(id) {
-  return prisma.ticketCategory.findUnique({ where: { id }, include: { event: { select: { id: true, organizerId: true } } } });
+  return prisma.ticketCategory.findUnique({
+    where: { id },
+    include: { event: { select: { id: true, organizerId: true, status: true, taxRate: true } } },
+  });
 }
 
 function findForEventAndCode(eventId, code) {

@@ -428,6 +428,106 @@
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--bg-card);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+}
+
+.participant-dashboard .registration-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.participant-dashboard .registration-filters label {
+  display: grid;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.participant-dashboard .registration-filters select {
+  min-width: 190px;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+}
+
+.participant-dashboard .reg-art {
+  width: 86px;
+  height: 72px;
+  flex: 0 0 86px;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.participant-dashboard .reg-art .event-image {
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+}
+
+.participant-dashboard .reg-info {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.participant-dashboard .reg-info small {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.participant-dashboard .reg-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.registration-details dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 18px;
+}
+
+.registration-details dl div {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.registration-details dt {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.registration-details dd {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.registration-details .detail-tickets {
+  margin-bottom: 18px;
+  font-size: 12px;
+}
+
+.registration-details .detail-tickets ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--text-secondary);
 }
 
 @media (max-width: 1200px) {
@@ -478,6 +578,23 @@
 
   .participant-dashboard .upcoming-list article > .btn {
     margin-left: 66px;
+  }
+
+  .participant-dashboard .reg-art {
+    width: 64px;
+    height: 64px;
+    flex-basis: 64px;
+  }
+
+  .participant-dashboard .reg-actions {
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .registration-details dl {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

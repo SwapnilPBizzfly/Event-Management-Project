@@ -32,8 +32,26 @@ function hasToken() {
   try { return Boolean(localStorage.getItem('token')); } catch { return false; }
 }
 
-function storedSidebarCollapsed() {
-  try { return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1'; } catch { return false; }
+function sidebarScopedStorageKey(userId) {
+  return userId ? `${SIDEBAR_STORAGE_KEY}:${userId}` : SIDEBAR_STORAGE_KEY;
+}
+
+function storedSidebarCollapsed(userId) {
+  try {
+    const scoped = userId ? localStorage.getItem(sidebarScopedStorageKey(userId)) : null;
+    if (scoped !== null) return scoped === '1';
+    return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function persistSidebarCollapsed(userId, collapsed) {
+  const value = collapsed ? '1' : '0';
+  try {
+    localStorage.setItem(SIDEBAR_STORAGE_KEY, value);
+    if (userId) localStorage.setItem(sidebarScopedStorageKey(userId), value);
+  } catch { /* Storage can be blocked. */ }
 }
 
 function accountPreferencesFrom(payload = {}) {
@@ -71,13 +89,15 @@ export function ThemeProvider({ children }) {
   const [theme, setThemeState] = useState(() => resolveTheme(storedTheme()));
   const [compact, setCompact] = useState(false);
   const [preferences, setPreferences] = useState(DEFAULT_ACCOUNT_PREFERENCES);
-  const [sidebarCollapsed, setSidebarCollapsedState] = useState(storedSidebarCollapsed);
+  const [sidebarCollapsed, setSidebarCollapsedState] = useState(() => storedSidebarCollapsed(user?.id));
+  const [sidebarDrawerOpen, setSidebarDrawerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const choiceRef = useRef(choice);
   const savingRef = useRef(false);
   const initialized = useRef(false);
   const transitionTimer = useRef(null);
   const requestVersion = useRef(0);
+  const sidebarUserIdRef = useRef(user?.id);
 
   useEffect(() => { choiceRef.current = choice; }, [choice]);
 
@@ -103,11 +123,24 @@ export function ThemeProvider({ children }) {
     document.documentElement.classList.toggle('compact-layout', compact);
   }, [compact]);
 
+  // The canonical key keeps existing settings/tests working; the scoped key
+  // prevents one account's collapse preference leaking into another role/account.
   useLayoutEffect(() => {
-    try {
-      localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarCollapsed ? '1' : '0');
-    } catch { /* Storage can be blocked. */ }
-  }, [sidebarCollapsed]);
+    if (sidebarUserIdRef.current !== user?.id) {
+      sidebarUserIdRef.current = user?.id;
+      let scoped = null;
+      try {
+        scoped = user?.id ? localStorage.getItem(sidebarScopedStorageKey(user.id)) : null;
+      } catch { /* Storage can be blocked. */ }
+      if (scoped !== null) setSidebarCollapsedState(scoped === '1');
+      return;
+    }
+    persistSidebarCollapsed(user?.id, sidebarCollapsed);
+  }, [sidebarCollapsed, user?.id]);
+
+  useEffect(() => {
+    setSidebarDrawerOpen(false);
+  }, [user?.id]);
 
   // Follow the operating system while the user's choice is `system`.
   useEffect(() => {
@@ -251,6 +284,16 @@ export function ThemeProvider({ children }) {
     if (Number.isNaN(date.getTime())) return '—';
     return `${formatDateValue(value)} · ${formatTime(value)}`;
   }, [formatDateValue, formatTime]);
+  const formatActivityTimestamp = useCallback((value) => {
+    if (!value) return '—';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '—';
+    const exactTime = new Intl.DateTimeFormat(locale, {
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+      hour12: preferences.timeFormat === '12h', timeZone,
+    }).format(date);
+    return `${formatDateValue(value)} · ${exactTime}`;
+  }, [formatDateValue, locale, preferences.timeFormat, timeZone]);
   const formatDateParts = useCallback((value) => {
     if (!value) return { day: '—', month: '' };
     const date = new Date(value);
@@ -260,19 +303,25 @@ export function ThemeProvider({ children }) {
     }).formatToParts(date).reduce((result, part) => ({ ...result, [part.type]: part.value }), {});
     return { day: parts.day || '—', month: (parts.month || '').toUpperCase() };
   }, [locale, timeZone]);
-  const formatCurrency = useCallback((value, currency) => {
-    const code = currency || preferences.currency || DEFAULT_ACCOUNT_PREFERENCES.currency;
+  // Accepts either a currency code or an Intl options object. Older callers
+  // pass `{ minimumFractionDigits, maximumFractionDigits }` in the second
+  // argument; treating that as a currency code crashes Intl.NumberFormat.
+  const formatCurrency = useCallback((value, currencyOrOptions) => {
+    const options = currencyOrOptions && typeof currencyOrOptions === 'object' ? currencyOrOptions : {};
+    const code = (typeof currencyOrOptions === 'string' && currencyOrOptions)
+      || preferences.currency || DEFAULT_ACCOUNT_PREFERENCES.currency;
     return new Intl.NumberFormat(locale, {
-      style: 'currency', currency: code, maximumFractionDigits: 2,
+      style: 'currency', currency: code, maximumFractionDigits: 2, ...options,
     }).format(Number(value) || 0);
   }, [locale, preferences.currency]);
 
   return <ThemeContext.Provider value={{
     theme, choice, compact, saving, preferences,
     sidebarCollapsed, setSidebarCollapsed,
+    sidebarDrawerOpen, setSidebarDrawerOpen,
     toggleTheme, syncTheme, syncCompact, syncPreferences,
     locale, timeZone,
-    formatDate: formatDateValue, formatTime, formatDateTime, formatDateParts, formatCurrency,
+    formatDate: formatDateValue, formatTime, formatDateTime, formatActivityTimestamp, formatDateParts, formatCurrency,
   }}>{children}</ThemeContext.Provider>;
 }
 

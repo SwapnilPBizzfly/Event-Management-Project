@@ -110,6 +110,14 @@ const post = (body, token = organizerToken) => request(app)
   .set('Authorization', `Bearer ${token}`)
   .send(body);
 
+function multipartEvent(method, url, overrides = {}, { image = true, removeImage = false } = {}) {
+  let builder = request(app)[method](url).set('Authorization', `Bearer ${organizerToken}`);
+  const fields = { ...payload(overrides), removeImage: String(removeImage) };
+  Object.entries(fields).forEach(([key, value]) => { builder = builder.field(key, String(value)); });
+  if (image) builder = builder.attach('image', PNG, { filename: 'cover.png', contentType: 'image/png' });
+  return builder;
+}
+
 describe('POST /api/organizer/events', () => {
   it('requires an authenticated organizer', async () => {
     expect((await request(app).post('/api/organizer/events').send(payload())).status).toBe(401);
@@ -205,15 +213,46 @@ describe('POST /api/organizer/events', () => {
     requestBuilder = requestBuilder.attach('image', PNG, { filename: 'cover.png', contentType: 'image/png' });
     const response = await requestBuilder;
     expect(response.status).toBe(201);
-    expect(response.body.data.event.imageUrl).toContain('/image');
+    const imageUrl = response.body.data.event.imageUrl;
+    const imagePath = new URL(imageUrl).pathname;
+    expect(imageUrl).toMatch(/^https?:\/\//);
+    expect(imagePath).toContain('/uploads/events/');
 
     const id = response.body.data.event.id;
+    const staticImage = await request(app).get(imagePath);
+    expect(staticImage.status).toBe(200);
+    expect(staticImage.headers['content-type']).toMatch(/image\/png/);
+    expect(staticImage.headers['cross-origin-resource-policy']).toBe('cross-origin');
+    expect(staticImage.headers['cache-control']).toContain('immutable');
+    expect(Buffer.compare(staticImage.body, PNG)).toBe(0);
+
     const ownerImage = await request(app).get(`/api/organizer/events/${id}/image`).set('Authorization', `Bearer ${organizerToken}`);
     expect(ownerImage.status).toBe(200);
     expect(ownerImage.headers['content-type']).toMatch(/image\/png/);
     expect(Buffer.compare(ownerImage.body, PNG)).toBe(0);
-    expect((await request(app).get(`/api/events/${id}/image`)).status).toBe(200);
+    const publicImage = await request(app).get(`/api/events/${id}/image`);
+    expect(publicImage.status).toBe(200);
+    expect(publicImage.headers['cross-origin-resource-policy']).toBe('cross-origin');
     expect((await request(app).get(`/api/organizer/events/${id}/image`).set('Authorization', `Bearer ${otherToken}`)).status).toBe(404);
+
+    const detail = await request(app).get(`/api/events/${id}`);
+    expect(detail.status).toBe(200);
+    expect(new URL(detail.body.data.event.imageUrl).pathname).toBe(imagePath);
+    expect(detail.body.data.event.imageFile).toBeUndefined();
+    expect(detail.body.data.event.imageMimeType).toBeUndefined();
+
+    const listed = await request(app).get('/api/events?q=Image%20Upload%20Event');
+    expect(listed.status).toBe(200);
+    const card = listed.body.data.events.find((event) => event.id === id);
+    expect(card?.imageUrl && new URL(card.imageUrl).pathname).toBe(imagePath);
+    expect(card?.imageFile).toBeUndefined();
+
+    const organizerList = await request(app).get('/api/organizer/events?q=Image%20Upload%20Event')
+      .set('Authorization', `Bearer ${organizerToken}`);
+    expect(organizerList.status).toBe(200);
+    const managed = organizerList.body.data.events.find((event) => event.id === id);
+    expect(managed?.imageUrl && new URL(managed.imageUrl).pathname).toBe(imagePath);
+    expect(managed?.imageFile).toBeUndefined();
   });
 
   it('rejects unsupported uploads', async () => {
@@ -236,6 +275,31 @@ describe('organizer event detail, update and delete', () => {
     const id = created.body.data.event.id;
     expect((await request(app).get(`/api/organizer/events/${id}`).set('Authorization', `Bearer ${organizerToken}`)).status).toBe(200);
     expect((await request(app).get(`/api/organizer/events/${id}`).set('Authorization', `Bearer ${otherToken}`)).status).toBe(404);
+  });
+
+  it('replaces and removes a cover image without leaving stale files', async () => {
+    const created = await multipartEvent('post', '/api/organizer/events', { title: 'Cover Update Event' });
+    expect(created.status).toBe(201);
+    const id = created.body.data.event.id;
+    const firstUrl = created.body.data.event.imageUrl;
+    const firstPath = new URL(firstUrl).pathname;
+    expect((await request(app).get(firstPath)).status).toBe(200);
+
+    const replaced = await multipartEvent('put', `/api/organizer/events/${id}`, { title: 'Cover Replaced Event' });
+    expect(replaced.status).toBe(200);
+    const secondUrl = replaced.body.data.event.imageUrl;
+    expect(secondUrl).not.toBe(firstUrl);
+    expect((await request(app).get(firstPath)).status).toBe(404);
+    expect((await request(app).get(new URL(secondUrl).pathname)).status).toBe(200);
+
+    const removed = await multipartEvent('put', `/api/organizer/events/${id}`, { title: 'Cover Removed Event' }, {
+      image: false,
+      removeImage: true,
+    });
+    expect(removed.status).toBe(200);
+    expect(removed.body.data.event.imageUrl).toBeNull();
+    expect(removed.body.data.event.hasImage).toBe(false);
+    expect((await request(app).get(new URL(secondUrl).pathname)).status).toBe(404);
   });
 
   it('updates all sections through a transaction and deletes empty events', async () => {

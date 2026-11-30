@@ -184,11 +184,20 @@ async function confirmInTransaction(tx, orderId, { gatewayPayment = null, channe
 
   await activityLogRepository.create({
     adminId: order.event.organizerId,
+    actorId: order.participantId,
+    actorRole: 'PARTICIPANT',
+    eventId: order.eventId,
+    registrationId: registrations[0]?.id || null,
+    orderId: order.id,
+    paymentId: payment?.id || null,
     action: isFree ? 'FREE_REGISTRATION_CONFIRMED' : 'PAYMENT_VERIFIED',
+    activityType: isFree ? 'REGISTRATION_CONFIRMED' : 'PAYMENT_SUCCESSFUL',
+    status: isFree ? 'CONFIRMED' : 'SUCCESSFUL',
     description: `${isFree ? 'Free registration' : 'Payment'} confirmed for order ${order.orderNumber}.`,
     entityType: 'ORDER',
     entityId: order.id,
     metadata: { orderNumber: order.orderNumber, amount: String(order.total), channel, seats: order.quantity },
+    dedupeKey: `order-confirmed:${order.id}`,
   }, tx);
 
   const organizer = await tx.user.findUnique({

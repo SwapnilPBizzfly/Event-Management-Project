@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { isOrganizer } from '../../utils/roles';
 import { useTheme } from '../../context/ThemeContext';
+import EventImage from './EventImage';
 
 export default function EventCard({ event }) {
   const { user } = useAuth();
@@ -12,6 +13,7 @@ export default function EventCard({ event }) {
   return (
     <article className="event-card">
       <div className="card-art">
+        <EventImage src={event.imageUrl} alt={`Cover for ${event.title}`} fallbackLabel={event.eventType || 'Event'}/>
         <div className="art-glow" />
         <span className="art-date">{dateParts.month} {dateParts.day}</span>
         <span className="art-tag"><CalendarDays size={14} />{event.eventType || 'Upcoming'}</span>

@@ -14,7 +14,15 @@ async function issueMany(client, registration, event, settings, quantity = 1) {
   const tickets = [];
   for (let seat = 1; seat <= seats; seat += 1) {
     if (bySeat.has(seat)) {
-      tickets.push(bySeat.get(seat));
+      const existing = bySeat.get(seat);
+      // A cancelled registration can be re-activated from the event page.
+      // Its original ticket numbers (and therefore QR signatures) stay stable.
+      tickets.push(existing.status === 'CANCELLED'
+        ? await client.digitalTicket.update({
+            where: { id: existing.id },
+            data: { status: 'VALID', checkedInAt: null, checkedInById: null },
+          })
+        : existing);
       continue;
     }
     let created = null;

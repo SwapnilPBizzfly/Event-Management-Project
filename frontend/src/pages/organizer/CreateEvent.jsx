@@ -102,7 +102,7 @@ export default function CreateEvent() {
   };
 
   const setImage = (file) => {
-    setForm((current) => ({ ...current, image: file, removeImage: file ? false : Boolean(current.image) }));
+    setForm((current) => ({ ...current, image: file, removeImage: file ? false : Boolean(current.image || current.imageUrl) }));
     clearError('image');
   };
 
@@ -238,7 +238,7 @@ export default function CreateEvent() {
                 </div>
               </div>
               <FileUpload
-                name="image" value={form.image} onChange={setImage}
+                name="image" value={form.image} previewUrl={form.imageUrl} onChange={setImage}
                 onError={(message) => setErrors((current) => ({ ...current, image: message }))}
                 error={errors.image}
               />

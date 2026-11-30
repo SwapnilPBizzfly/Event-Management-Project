@@ -13,7 +13,6 @@ const notificationService = require('./notificationService');
 const { prisma } = require('../config/prisma');
 const { httpError } = require('../utils/httpError');
 const { notifySafely } = require('../utils/notify');
-const { derivedStatus } = require('./organizerService');
 const { isOrganizer } = require('../utils/roles');
 
 // Organizer authorization goes through the shared two-role helper.
@@ -152,7 +151,7 @@ async function search(user, query) {
         { id: true, eventId: true, firstName: true, lastName: true, emailSnapshot: true, event: { select: { title: true } } },
       ),
       activityLogRepository.search(
-        { adminId: user.id, OR: [{ action: contains }, { description: contains }] },
+        { adminId: user.id, isTestData: false, OR: [{ activityType: contains }, { action: contains }, { description: contains }] },
         8,
         { id: true, action: true, description: true, createdAt: true },
       ),
@@ -257,56 +256,71 @@ async function participantDashboard(user) {
   };
 }
 
-async function organizerHistory(user, query = {}) {
-  const now = new Date();
-  const [activities, events] = await Promise.all([
-    activityLogRepository.findMany({ adminId: user.id }, 500),
-    eventRepository.findForOrganizerHistory(user.id),
-  ]);
-  const eventDetails = (event) => ({
-    eventId: event.id,
-    eventTitle: event.title,
-    eventType: event.eventType,
-    location: event.location,
-    venue: event.venueName,
-    city: event.city,
-    eventStatus: derivedStatus(event, now),
-  });
-  const sortedByTitle = [...events].sort((a, b) => b.title.length - a.title.length);
-  const enriched = activities.map((row) => {
-    const event = sortedByTitle.find((item) => row.description.includes(item.title));
-    return event ? { ...row, ...eventDetails(event) } : row;
-  });
-  const ended = events
-    .filter((event) => event.status !== 'CANCELLED' && (event.endAt || event.eventDate) <= now)
-    .map((event) => ({
-      id: `ended-${event.id}`,
-      action: 'EVENT_ENDED',
-      description: `Event ${event.title} ended at ${event.venueName || event.location}.`,
-      createdAt: event.endAt || event.eventDate,
-      ...eventDetails(event),
-    }));
-  const q = String(query.q || '').toLowerCase();
-  const from = query.startDate ? new Date(query.startDate) : null;
-  const to = query.endDate ? new Date(`${String(query.endDate).slice(0, 10)}T23:59:59.999`) : null;
-  const filtered = [...enriched, ...ended]
-    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
-    .filter((row) => {
-      const created = new Date(row.createdAt);
-      const text = `${row.action} ${row.description} ${row.eventTitle || ''}`.toLowerCase();
-      return (!q || text.includes(q))
-        && (!from || created >= from)
-        && (!to || created <= to)
-        && (!query.eventType || String(row.eventType || '').toLowerCase().includes(String(query.eventType).toLowerCase()))
-        && (!query.location || String(row.location || '').toLowerCase().includes(String(query.location).toLowerCase()))
-        && (!query.venue || String(row.venue || '').toLowerCase().includes(String(query.venue).toLowerCase()))
-        && (!query.status || row.eventStatus === query.status);
-    });
-  const page = Number(query.page || 1);
-  const limit = Number(query.limit || 100);
+function historyBoundary(value, endOfDay = false) {
+  if (!value) return null;
+  const text = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return new Date(`${text}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z`);
+  }
+  const parsed = new Date(text);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function serializeHistoryActivity(row) {
+  const activityType = row.activityType || row.action;
   return {
-    activities: filtered.slice((page - 1) * limit, page * limit),
-    pagination: { page, limit, total: filtered.length },
+    id: row.id,
+    activityId: row.id,
+    actorId: row.actorId || row.adminId || null,
+    actorName: row.actor?.name || row.admin?.name || 'System',
+    actorRole: row.actorRole || row.actor?.role || row.admin?.role || 'SYSTEM',
+    eventId: row.eventId || null,
+    eventTitle: row.event?.title || null,
+    eventType: row.event?.eventType || null,
+    eventLocation: row.event?.location || null,
+    eventVenue: row.event?.venueName || null,
+    registrationId: row.registrationId || null,
+    registrationNumber: row.registration?.registrationNumber || null,
+    orderId: row.orderId || null,
+    orderNumber: row.order?.orderNumber || null,
+    paymentId: row.paymentId || null,
+    paymentReference: row.payment?.gatewayPaymentId || null,
+    activityType,
+    action: row.action || activityType,
+    description: row.description,
+    status: row.status || 'UPDATED',
+    createdAt: row.createdAt,
+    metadata: row.metadata || null,
+  };
+}
+
+async function organizerHistory(user, query = {}) {
+  const page = Number(query.page || 1);
+  const limit = Number(query.limit || 20);
+  const filters = {
+    organizerId: user.id,
+    search: query.search || query.q || '',
+    eventId: query.eventId || '',
+    activityType: query.activityType || '',
+    status: query.status || '',
+    from: historyBoundary(query.startDate),
+    to: historyBoundary(query.endDate, true),
+    includeTestData: Boolean(query.includeTestData),
+    page,
+    limit,
+  };
+  const [rows, total] = await Promise.all([
+    activityLogRepository.findOrganizerHistory(filters),
+    activityLogRepository.countOrganizerHistory(filters),
+  ]);
+  return {
+    activities: rows.map(serializeHistoryActivity),
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+    },
   };
 }
 
@@ -323,7 +337,10 @@ async function subscribe(user) {
     await activityLogRepository.create(
       {
         adminId: organizer.id,
+        actorId: user.id,
+        actorRole: user.role,
         action: 'PARTICIPANT_SUBSCRIBED',
+        activityType: 'PARTICIPANT_SUBSCRIBED',
         description: `${user.name} subscribed to new event alerts.`,
       },
       tx,
@@ -350,7 +367,10 @@ async function unsubscribe(user) {
       await activityLogRepository.create(
         {
           adminId: organizer.id,
+          actorId: user.id,
+          actorRole: user.role,
           action: 'PARTICIPANT_UNSUBSCRIBED',
+          activityType: 'PARTICIPANT_UNSUBSCRIBED',
           description: `${user.name} unsubscribed from new event alerts.`,
         },
         tx,
@@ -624,7 +644,13 @@ async function updateAttendance(user, params, body) {
     await activityLogRepository.create(
       {
         adminId: user.id,
+        actorId: user.id,
+        actorRole: user.role,
+        eventId: registration.eventId,
+        registrationId: registration.id,
         action: 'ATTENDANCE_UPDATED',
+        activityType: attendance === 'ATTENDED' ? 'ATTENDANCE_MARKED' : 'ATTENDANCE_NOT_MARKED',
+        status: attendance === 'ATTENDED' ? 'ATTENDED' : 'NOT ATTENDED',
         description: `Marked ${registration.firstName} ${registration.lastName} as ${attendance} for ${registration.event.title}.`,
       },
       tx,

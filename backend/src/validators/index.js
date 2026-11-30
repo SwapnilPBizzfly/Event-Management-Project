@@ -162,6 +162,7 @@ const eventSchema = z.object({
   city: z.string().trim().max(120).optional().nullable(),
   reminderEnabled: booleanValue.optional().default(false),
   collectMoney: booleanValue.optional().default(false),
+  removeImage: booleanValue.optional().default(false),
   amountPerPerson: z.coerce.number().min(0, 'Amount cannot be negative.').max(1000000, 'Amount is too large.').optional().nullable(),
   capacity: z.coerce.number().int('Capacity must be a whole number.').min(1, 'Capacity must be at least 1.').max(100000, 'Capacity is too large.'),
 }).superRefine((value, ctx) => {
@@ -217,9 +218,13 @@ const organizerEventQuerySchema = z.object({
   }
 });
 
+const registrationPaymentStatus = z.enum(['NOT_REQUIRED', 'PENDING', 'PAID', 'FAILED', 'REFUNDED']);
+
 const registrationListQuerySchema = z.object({
   q: optionalText(100, 'Search text'),
   status: z.union([z.literal(''), z.enum(['REGISTERED', 'CANCELLED'])]).optional().default(''),
+  eventId: z.union([z.literal(''), z.uuid('Invalid event.')]).optional().default(''),
+  paymentStatus: z.union([z.literal(''), registrationPaymentStatus]).optional().default(''),
   registrationId: z.union([z.literal(''), z.uuid('Invalid registration.')]).optional().default(''),
   ...pagination(),
 }).passthrough();
@@ -228,19 +233,23 @@ const attendeeQuerySchema = z.object({
   q: optionalText(100, 'Search text'),
   status: z.union([z.literal(''), z.enum(['REGISTERED', 'CANCELLED'])]).optional().default(''),
   attendance: z.union([z.literal(''), z.enum(['ATTENDED', 'NOT_ATTENDED'])]).optional().default(''),
+  eventId: z.union([z.literal(''), z.uuid('Invalid event.')]).optional().default(''),
+  paymentStatus: z.union([z.literal(''), registrationPaymentStatus]).optional().default(''),
   registrationId: z.union([z.literal(''), z.uuid('Invalid registration.')]).optional().default(''),
   ...pagination(),
 }).passthrough();
 
 const historyQuerySchema = z.object({
+  // `q` is kept as a backwards-compatible alias for older frontend bundles.
   q: optionalText(100, 'Search text'),
-  eventType: optionalText(100, 'Event type'),
-  location: optionalText(100, 'Location'),
-  venue: optionalText(100, 'Venue'),
-  status: derivedStatus.optional().default(''),
+  search: optionalText(100, 'Search text'),
+  eventId: z.union([z.literal(''), z.uuid('Invalid event.')]).optional().default(''),
+  activityType: optionalText(80, 'Activity type'),
+  status: optionalText(50, 'Status'),
   startDate: optionalDate('Start date'),
   endDate: optionalDate('End date'),
-  ...pagination(),
+  includeTestData: booleanValue.optional().default(false),
+  ...pagination(100, 20),
 }).passthrough().superRefine((value, ctx) => {
   if (value.startDate && value.endDate && new Date(value.startDate) > new Date(value.endDate)) {
     ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'End date must be on or after start date.' });
@@ -497,6 +506,109 @@ const ticketSchema = z.object({
   }
 });
 
+// Ticket-management payloads accept both the historic ticket-catalog field
+// names and the descriptive names used by the ticket-management screen. The
+// service canonicalises the aliases before this schema runs; keeping both in
+// one schema means every write path is validated identically.
+const ticketWriteSchema = z.object({
+  name: z.string({ error: 'Ticket name is required.' })
+    .trim()
+    .min(2, 'Ticket name must be at least 2 characters.')
+    .max(100, 'Ticket name must be 100 characters or fewer.')
+    .regex(/^[\p{L}\p{N}][\p{L}\p{N} .,'&()/_-]*$/u, 'Ticket name contains unsupported characters.'),
+  code: z.preprocess(
+    (value) => (value === '' || value == null ? undefined : value),
+    z.string().trim().min(2, 'Ticket code must be at least 2 characters.')
+      .max(40, 'Ticket code must be 40 characters or fewer.')
+      .regex(/^[A-Za-z0-9_-]+$/, 'Ticket code may contain letters, numbers, hyphens and underscores.')
+      .transform((value) => value.toUpperCase()).optional(),
+  ),
+  description: optionalNullableText(1000, 'Description'),
+  kind: z.enum(['FREE', 'PAID', 'STANDARD', 'PREMIUM', 'VIP']).default('STANDARD'),
+  price: z.preprocess(
+    (value) => (value === '' || value == null ? 0 : value),
+    z.coerce.number().min(0, 'Ticket price cannot be negative.').max(1000000, 'Ticket price is too large.'),
+  ),
+  quantity: z.preprocess(
+    (value) => (value === '' || value == null ? undefined : value),
+    z.coerce.number().int('Total quantity must be a whole number.').min(1, 'Total quantity must be greater than zero.').max(100000, 'Total quantity is too large.'),
+  ),
+  maxPerOrder: z.preprocess(
+    (value) => (value === '' || value == null ? 10 : value),
+    z.coerce.number().int('Maximum tickets per participant must be a whole number.').min(1, 'Maximum tickets per participant must be at least 1.').max(100000, 'Maximum tickets per participant is too large.'),
+  ),
+  salesStartAt: optionalDate('Sales start date'),
+  salesEndAt: optionalDate('Sales end date'),
+  earlyBirdPrice: optionalMoney,
+  earlyBirdDiscount: z.preprocess(
+    (value) => (value === '' || value == null ? undefined : value),
+    z.coerce.number().min(0, 'Early bird discount cannot be negative.').max(100, 'Early bird discount must be between 0 and 100.').optional(),
+  ),
+  earlyBirdEndsAt: optionalDate('Early bird end date'),
+  groupMinQuantity: optionalCount,
+  groupPrice: optionalMoney,
+  groupDiscount: z.preprocess(
+    (value) => (value === '' || value == null ? undefined : value),
+    z.coerce.number().min(0, 'Group discount cannot be negative.').max(100, 'Group discount must be between 0 and 100.').optional(),
+  ),
+  status: z.enum(['ACTIVE', 'INACTIVE', 'DRAFT', 'DISABLED']).default('ACTIVE'),
+  sortOrder: z.coerce.number().int().min(0).max(10000).optional().default(0),
+}).superRefine((value, ctx) => {
+  if (value.kind === 'FREE' && Number(value.price) !== 0) {
+    ctx.addIssue({ code: 'custom', path: ['price'], message: 'A free ticket must have a zero price.' });
+  }
+  if ((value.kind === 'PAID' || value.kind === 'STANDARD' || value.kind === 'PREMIUM' || value.kind === 'VIP') && Number(value.price) <= 0) {
+    ctx.addIssue({ code: 'custom', path: ['price'], message: 'A paid ticket must have a positive price.' });
+  }
+  if (value.maxPerOrder > value.quantity) {
+    ctx.addIssue({ code: 'custom', path: ['maxPerOrder'], message: 'Maximum tickets per participant cannot exceed the total quantity.' });
+  }
+  if (value.salesStartAt && value.salesEndAt && new Date(value.salesStartAt) >= new Date(value.salesEndAt)) {
+    ctx.addIssue({ code: 'custom', path: ['salesEndAt'], message: 'Sales end date must be after the sales start date.' });
+  }
+  if (value.earlyBirdEndsAt && value.salesStartAt && new Date(value.earlyBirdEndsAt) < new Date(value.salesStartAt)) {
+    ctx.addIssue({ code: 'custom', path: ['earlyBirdEndsAt'], message: 'Early bird end date must be inside the ticket sales period.' });
+  }
+  if (value.earlyBirdEndsAt && value.salesEndAt && new Date(value.earlyBirdEndsAt) > new Date(value.salesEndAt)) {
+    ctx.addIssue({ code: 'custom', path: ['earlyBirdEndsAt'], message: 'Early bird end date must be inside the ticket sales period.' });
+  }
+  if (value.earlyBirdDiscount === 100 || value.groupDiscount === 100) {
+    ctx.addIssue({ code: 'custom', path: [value.earlyBirdDiscount === 100 ? 'earlyBirdDiscount' : 'groupDiscount'], message: 'Discount must leave a positive ticket price.' });
+  }
+  if (value.earlyBirdDiscount != null && value.earlyBirdDiscount > 0 && Number(value.price) === 0) {
+    ctx.addIssue({ code: 'custom', path: ['earlyBirdDiscount'], message: 'A discount cannot be applied to a free ticket.' });
+  }
+  if (value.groupDiscount != null && value.groupDiscount > 0 && Number(value.price) === 0) {
+    ctx.addIssue({ code: 'custom', path: ['groupDiscount'], message: 'A discount cannot be applied to a free ticket.' });
+  }
+  if (value.earlyBirdPrice != null && Number(value.earlyBirdPrice) >= Number(value.price) && Number(value.price) > 0) {
+    ctx.addIssue({ code: 'custom', path: ['earlyBirdPrice'], message: 'Early bird price must be below the standard price.' });
+  }
+  if (value.groupPrice != null && Number(value.groupPrice) >= Number(value.price) && Number(value.price) > 0) {
+    ctx.addIssue({ code: 'custom', path: ['groupPrice'], message: 'Group price must be below the standard price.' });
+  }
+  if (value.groupPrice != null && value.groupMinQuantity == null) {
+    ctx.addIssue({ code: 'custom', path: ['groupMinQuantity'], message: 'Enter the minimum quantity for a group discount.' });
+  }
+  if (value.groupMinQuantity != null && value.groupMinQuantity < 2) {
+    ctx.addIssue({ code: 'custom', path: ['groupMinQuantity'], message: 'Group pricing starts at 2 tickets.' });
+  }
+});
+
+const ticketStatusSchema = z.object({
+  status: z.enum(['ACTIVE', 'INACTIVE', 'DRAFT', 'DISABLED'], { error: 'Choose a valid ticket status.' }),
+});
+
+// Direct registrations (free and pay-at-venue) reserve seats immediately.
+// Price and payment method are always derived by the server from the event.
+const directRegistrationSchema = z.object({
+  quantity: z.coerce.number().int('Quantity must be a whole number.').min(1, 'Choose at least one seat.').max(50, 'Choose at most 50 seats.').optional().default(1),
+}).passthrough();
+
+const registrationCreateSchema = directRegistrationSchema.extend({
+  eventId: z.uuid('Choose a valid event.'),
+});
+
 const checkoutInputSchema = z.object({
   eventId: z.uuid('Choose a valid event.'),
   ticketCategoryId: z.uuid('Choose a valid ticket category.'),
@@ -520,12 +632,16 @@ const paymentFailureSchema = z.object({
 const refundRequestSchema = z.object({
   orderId: z.uuid('Choose a valid order.'),
   reason: z.string({ error: 'A refund reason is required.' }).trim().min(5, 'Explain the reason in at least 5 characters.').max(500, 'Reason is too long.'),
+  amount: z.preprocess(
+    (value) => (value === '' || value == null ? undefined : value),
+    z.coerce.number().positive('Refund amount must be greater than zero.').optional(),
+  ),
 });
 
 const paymentListQuerySchema = z.object({
   status: z.union([
     z.literal(''),
-    z.enum(['ALL', 'CREATED', 'PENDING', 'PAID', 'SUCCESS', 'SUCCESSFUL', 'FAILED', 'CANCELLED', 'EXPIRED', 'REFUNDED']),
+    z.enum(['ALL', 'CREATED', 'PENDING', 'PAID', 'SUCCESS', 'SUCCESSFUL', 'FAILED', 'CANCELLED', 'EXPIRED', 'REFUNDED', 'PARTIALLY_REFUNDED']),
   ]).optional().default(''),
   eventId: z.union([z.literal(''), z.uuid('Invalid event.')]).optional().default(''),
   q: optionalText(100, 'Search text'),
@@ -539,6 +655,26 @@ const paymentListQuerySchema = z.object({
 // Organizer applications use the same account fields as participant signup.
 // Approval metadata is assigned by the server, never by the applicant.
 const organizerRegistrationSchema = registrationSchema;
+
+// Dashboard date-range filters are optional; a malformed range must return a
+// 400 with a useful message instead of throwing out of a Prisma query.
+const dashboardQuerySchema = z.object({
+  startDate: z.preprocess(
+    (value) => (value === '' || value == null ? undefined : value),
+    z.string().trim().max(40, 'Start date is too long.')
+      .refine((value) => /^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isNaN(new Date(value).getTime()), 'Start date must be a valid date.')
+      .optional(),
+  ),
+  endDate: z.preprocess(
+    (value) => (value === '' || value == null ? undefined : value),
+    z.string().trim().max(40, 'End date is too long.')
+      .refine((value) => /^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isNaN(new Date(value).getTime()), 'End date must be a valid date.')
+      .optional(),
+  ),
+}).refine(
+  ({ startDate, endDate }) => !startDate || !endDate || new Date(startDate) <= new Date(endDate),
+  { message: 'Start date must be before end date.', path: ['startDate'] },
+);
 
 const platformPaymentSettingsSchema = z.object({
   taxRate: z.coerce.number().min(0, 'Tax rate cannot be negative.').max(100, 'Tax rate must be at most 100.'),
@@ -573,6 +709,10 @@ module.exports = {
   attendanceParamsSchema,
   attendanceBodySchema,
   ticketSchema,
+  ticketWriteSchema,
+  ticketStatusSchema,
+  directRegistrationSchema,
+  registrationCreateSchema,
   checkoutInputSchema,
   verifyPaymentSchema,
   paymentFailureSchema,
@@ -580,6 +720,7 @@ module.exports = {
   paymentListQuerySchema,
   organizerRegistrationSchema,
   platformPaymentSettingsSchema,
+  dashboardQuerySchema,
   booleanValue,
   twoFactorLoginSchema,
   twoFactorActionSchema,

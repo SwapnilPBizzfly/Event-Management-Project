@@ -1,6 +1,7 @@
 'use strict';
 
 const platformService = require('../services/platformService');
+const { config } = require('../config/env');
 const {
   searchQuerySchema,
   historyQuerySchema,
@@ -30,7 +31,13 @@ async function participantDashboard(req, res, next) {
 
 async function organizerHistory(req, res, next) {
   try {
-    res.json({ success: true, data: await platformService.organizerHistory(req.user, historyQuerySchema.parse(req.query)) });
+    const query = historyQuerySchema.parse(req.query);
+    const testRun = config.nodeEnv === 'test' || config.nodeEnv === 'testing' || process.env.VITEST === 'true';
+    const result = await platformService.organizerHistory(req.user, {
+      ...query,
+      includeTestData: testRun && query.includeTestData,
+    });
+    res.json({ success: true, data: result.activities, pagination: result.pagination });
   } catch (error) {
     next(error);
   }

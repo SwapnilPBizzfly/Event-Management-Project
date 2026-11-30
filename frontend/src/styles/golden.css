@@ -319,7 +319,7 @@ p { line-height: 1.65; }
 
 .icon-button,
 .app-sidebar-icon-btn,
-.dashboard-mobile-toggle {
+.dashboard-drawer-toggle {
   border-radius: 10px;
   transition: background-color var(--transition), color var(--transition), border-color var(--transition);
 }
@@ -359,7 +359,7 @@ p { line-height: 1.65; }
 
 /* Golden Amber active indicator; layout is defined in sidebar.css. */
 .app-sidebar-active-indicator {
-  background: linear-gradient(180deg, var(--gold-400), var(--gold-600));
+  background: linear-gradient(180deg, var(--accent-bright), var(--accent));
 }
 
 /* ── Forms, dropdowns & file inputs ────────────────────────────────────── */
@@ -872,4 +872,93 @@ p { line-height: 1.65; }
   .btn:hover,
   .stat-card:hover,
   .event-card:hover { transform: none; }
+}
+
+/* Participant management details and collection actions */
+.attendee-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.attendee-toolbar > label {
+  display: grid;
+  gap: 6px;
+  min-width: 170px;
+}
+
+.attendee-search {
+  flex: 1 1 260px;
+}
+
+.attendee-search > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  padding: 0 10px;
+}
+
+.attendee-search input {
+  min-height: 42px;
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  outline: none;
+}
+
+.link-button {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font-weight: 700;
+  text-align: left;
+}
+
+.participant-detail-grid dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 18px;
+}
+
+.participant-detail-grid dl div {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.participant-detail-grid dt {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.participant-detail-grid dd {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.participant-detail-grid .detail-tickets {
+  margin-bottom: 18px;
+  font-size: 12px;
+}
+
+.participant-detail-grid .detail-tickets ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 700px) {
+  .participant-detail-grid dl { grid-template-columns: 1fr; }
 }

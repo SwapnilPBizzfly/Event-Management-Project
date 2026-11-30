@@ -3,11 +3,12 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { eventService } from '../../services/eventService';
 import { useToast } from '../../context/ToastContext';
+import FileUpload from '../../components/common/FileUpload';
 import { ConfirmationModal, FormField, LoadingState } from '../../components/common/ui';
 import { CharacterCounter } from '../../components/common/FormControls';
 import { hasError, serverErrors, validateEvent } from '../../utils/validation';
 
-const empty = { title: '', description: '', eventType: '', eventDate: '', endAt: '', registrationDeadline: '', location: '', venueName: '', address: '', city: '', capacity: '50', reminderEnabled: false, collectMoney: false, amountPerPerson: '' };
+const empty = { title: '', description: '', eventType: '', eventDate: '', endAt: '', registrationDeadline: '', location: '', venueName: '', address: '', city: '', capacity: '50', reminderEnabled: false, collectMoney: false, amountPerPerson: '', image: null, imageUrl: null, removeImage: false };
 const asLocal = (value) => { if (!value) return ''; const date = new Date(value); date.setMinutes(date.getMinutes() - date.getTimezoneOffset()); return date.toISOString().slice(0, 16); };
 const messageOf = (error) => error?.message || 'Please check the details and try again.';
 
@@ -31,6 +32,9 @@ export default function OrganizerEventForm({ edit = false }) {
         location: event.location || '', venueName: event.venueName || '', address: event.address || '', city: event.city || '',
         capacity: String(event.capacity), reminderEnabled: Boolean(event.reminderEnabled), collectMoney: Boolean(event.collectMoney),
         amountPerPerson: event.amountPerPerson ?? '',
+        image: null,
+        imageUrl: event.imageUrl || null,
+        removeImage: false,
       }))
       .catch((e) => setError(messageOf(e)))
       .finally(() => setLoading(false));
@@ -44,15 +48,32 @@ export default function OrganizerEventForm({ edit = false }) {
     };
   }
 
+  function setImage(file) {
+    setForm((current) => ({
+      ...current,
+      image: file,
+      removeImage: file ? false : Boolean(current.image || current.imageUrl),
+    }));
+    setErrors((current) => ({ ...current, image: undefined }));
+  }
+
   function buildInput() {
-    return {
+    const data = new FormData();
+    const fields = {
       ...form,
       eventDate: new Date(form.eventDate).toISOString(),
       endAt: new Date(form.endAt).toISOString(),
       registrationDeadline: new Date(form.registrationDeadline).toISOString(),
-      capacity: Number(form.capacity),
-      amountPerPerson: form.collectMoney ? Number(form.amountPerPerson) : null,
+      capacity: String(Number(form.capacity)),
+      amountPerPerson: form.collectMoney ? String(Number(form.amountPerPerson)) : null,
+      removeImage: String(Boolean(form.removeImage)),
     };
+    Object.entries(fields).forEach(([key, value]) => {
+      if (['image', 'imageUrl'].includes(key) || value == null) return;
+      data.append(key, String(value));
+    });
+    if (form.image) data.append('image', form.image, form.image.name || 'event-image');
+    return data;
   }
 
   async function save() {
@@ -95,6 +116,15 @@ export default function OrganizerEventForm({ edit = false }) {
       <FormField label="Description" required error={errors.description} counter={<CharacterCounter value={form.description} max={5000}/>}>
         <textarea required maxLength={5000} rows="5" value={form.description} onChange={set('description')} placeholder="Set the scene. What should people know?"/>
       </FormField>
+      <FileUpload
+        name="image"
+        label="Cover image"
+        value={form.image}
+        previewUrl={form.imageUrl}
+        onChange={setImage}
+        onError={(message) => setErrors((current) => ({ ...current, image: message }))}
+        error={errors.image}
+      />
       <div className="form-row">
         <FormField label="Event type" error={errors.eventType} counter={<CharacterCounter value={form.eventType} max={100}/>}>
           <input maxLength={100} value={form.eventType} onChange={set('eventType')} placeholder="Workshop, meetup, concert"/>
@@ -129,8 +159,8 @@ export default function OrganizerEventForm({ edit = false }) {
         <input maxLength={120} value={form.city} onChange={set('city')}/>
       </FormField>
       <label className="check-row"><input type="checkbox" checked={form.reminderEnabled} onChange={set('reminderEnabled')}/> Send registered participants a 24-hour reminder</label>
-      <label className="check-row"><input type="checkbox" checked={form.collectMoney} onChange={set('collectMoney')}/> Collect money at the event venue</label>
-      {form.collectMoney && <FormField label="Amount per person" required error={errors.amountPerPerson}>
+      <label className="check-row"><input type="checkbox" checked={form.collectMoney} onChange={set('collectMoney')}/> <span>Collect payment at the venue <small className="muted-copy">Participants reserve online and pay this amount when they arrive.</small></span></label>
+      {form.collectMoney && <FormField label="Amount per person (₹)" required error={errors.amountPerPerson}>
         <input required type="number" min="0" step="0.01" value={form.amountPerPerson} onChange={set('amountPerPerson')}/>
       </FormField>}
       {error && <div className="notice notice-error" role="alert">{error}</div>}

@@ -28,7 +28,8 @@
     "db:deploy": "node scripts/run.js db:deploy",
     "db:seed": "node scripts/run.js db:seed",
     "db:seed:test-events": "node scripts/run.js db:seed:test-events",
-    "db:seed:demo-registrations": "node scripts/run.js db:seed:demo-registrations"
+    "db:seed:demo-registrations": "node scripts/run.js db:seed:demo-registrations",
+    "db:cleanup:test-activity": "node backend/scripts/cleanup-test-activity-data.js"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

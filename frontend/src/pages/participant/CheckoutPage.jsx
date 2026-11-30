@@ -77,6 +77,8 @@ export default function CheckoutPage() {
       setGatewayConfigured(Boolean(gateway.configured));
       const requested = ticketData.tickets.find((ticket) => ticket.id === searchParams.get('ticket'));
       setSelectedId(requested?.id || ticketData.tickets[0]?.id || '');
+      const requestedQty = Number(searchParams.get('qty'));
+      setQuantity(Number.isFinite(requestedQty) ? Math.max(1, Math.min(50, Math.trunc(requestedQty))) : 1);
       const [firstName = '', ...rest] = String(user?.name || '').trim().split(/\s+/);
       setForm({
         ...blank,
@@ -88,7 +90,7 @@ export default function CheckoutPage() {
       });
     }).catch((issue) => { if (active) setError(issue.message); });
     return () => { active = false; };
-  }, [eventId, user?.id]);
+  }, [eventId, user?.id, searchParams]);
 
   const selected = useMemo(() => tickets.find((ticket) => ticket.id === selectedId) || null, [tickets, selectedId]);
   const totals = useMemo(() => estimate(selected, quantity), [selected, quantity]);

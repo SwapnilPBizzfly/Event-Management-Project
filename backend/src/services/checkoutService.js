@@ -96,10 +96,15 @@ async function markFailed(orderId, reason) {
     const event = await tx.event.findUnique({ where: { id: order.eventId }, select: { organizerId: true } });
     await activityLogRepository.create({
       adminId: event?.organizerId || null,
+      actorRole: 'SYSTEM',
+      eventId: order.eventId,
+      orderId: order.id,
       action: 'PAYMENT_ORDER_FAILED',
+      activityType: 'PAYMENT_FAILED',
       description: `Order ${order.orderNumber} failed: ${String(reason).slice(0, 200)}.`,
       entityType: 'ORDER',
       entityId: order.id,
+      dedupeKey: order.idempotencyKey ? `payment-failed:${order.idempotencyKey}` : null,
     }, tx);
   });
 }
@@ -136,11 +141,18 @@ async function create(user, orderInput, body) {
       if (event.registration_deadline && event.registration_deadline <= now) throw httpError(400, 'Registration for this event is closed');
       if (event.registration_start_at && event.registration_start_at > now) throw httpError(400, 'Registration for this event has not opened yet');
 
+      // Lock the category row as well as the event row. Every seat reservation
+      // for this event is serialised, and the lock keeps the availability read
+      // below consistent if another transaction touches this category first.
+      const lockedTickets = await tx.$queryRaw`
+        SELECT id FROM ticket_categories WHERE id = ${orderInput.ticketCategoryId}::uuid FOR UPDATE
+      `;
+      if (!lockedTickets.length) throw httpError(404, 'Ticket category not found for this event');
       const ticket = await tx.ticketCategory.findUnique({ where: { id: orderInput.ticketCategoryId } });
       if (!ticket || ticket.eventId !== event.id) throw httpError(404, 'Ticket category not found for this event');
       if (ticket.status !== 'ACTIVE') throw httpError(409, 'This ticket is not available');
-      if (ticket.sales_start_at && ticket.sales_start_at > now) throw httpError(400, 'Ticket sales have not started yet');
-      if (ticket.sales_end_at && ticket.sales_end_at <= now) throw httpError(400, 'Ticket sales have ended');
+      if (ticket.salesStartAt && ticket.salesStartAt > now) throw httpError(400, 'Ticket sales have not started yet');
+      if (ticket.salesEndAt && ticket.salesEndAt <= now) throw httpError(400, 'Ticket sales have ended');
 
       const pending = await tx.order.findFirst({
         where: { eventId: event.id, participantId: user.id, status: { in: ['CREATED', 'PENDING'] }, expiresAt: { gt: now } },
@@ -183,6 +195,9 @@ async function create(user, orderInput, body) {
         designation: details.designation || null,
         specialRequirements: details.specialRequirements || null,
         status: 'REGISTERED',
+        quantity: qty,
+        totalAmount: price.total,
+        paymentMethod: 'ONLINE',
         paymentStatus: total > 0 ? 'PENDING' : 'NOT_REQUIRED',
         registeredAt: now,
         confirmedAt: total > 0 ? null : now,
@@ -220,11 +235,18 @@ async function create(user, orderInput, body) {
       await tx.registration.update({ where: { id: registration.id }, data: { orderId: order.id } });
       await activityLogRepository.create({
         adminId: event.organizer_id,
+        actorId: user.id,
+        actorRole: user.role,
+        eventId: order.eventId,
+        registrationId: registration.id,
+        orderId: order.id,
         action: 'ORDER_CREATED',
+        activityType: 'ORDER_CREATED',
         description: `Order ${order.orderNumber} created for ${event.title}.`,
         entityType: 'ORDER',
         entityId: order.id,
         metadata: { quantity: qty, total: price.total, pricing: price.pricing, taxRate, taxLabel, currency },
+        dedupeKey: orderInput.idempotencyKey ? `order-created:${orderInput.idempotencyKey}` : null,
       }, tx);
       if (total === 0) {
         const freeResult = await confirmInTransaction(tx, order.id, { isFree: true, channel: 'FREE' });
@@ -269,6 +291,20 @@ async function create(user, orderInput, body) {
   await prisma.order.update({
     where: { id: order.id },
     data: { gatewayOrderId: gatewayOrder.id },
+  });
+  await activityLogRepository.create({
+    adminId: event.organizer_id,
+    actorId: user.id,
+    actorRole: user.role,
+    eventId: order.eventId,
+    orderId: order.id,
+    action: 'PAYMENT_INITIATED',
+    activityType: 'PAYMENT_INITIATED',
+    description: `Payment initiated for order ${order.orderNumber}.`,
+    entityType: 'ORDER',
+    entityId: order.id,
+    metadata: { gatewayOrderId: gatewayOrder.id },
+    dedupeKey: `payment-initiated:${order.id}`,
   });
 
   const context = {
@@ -317,23 +353,44 @@ async function mine(userId, query = {}) {
   };
 }
 
-async function detail(orderId, userId) {
-  const order = await orderRepository.findOwned(orderId, userId);
+async function detail(orderId, user) {
+  const userId = typeof user === 'string' ? user : user?.id;
+  const role = typeof user === 'object' ? user?.role : null;
+  let order = await orderRepository.findOwned(orderId, userId);
+  if (!order && role === 'ORGANIZER') {
+    order = await prisma.order.findFirst({
+      where: { id: orderId, event: { organizerId: userId } },
+      include: orderRepository.ORDER_INCLUDE || undefined,
+    });
+    if (!order) order = await orderRepository.findById(orderId);
+    if (order?.event?.organizerId !== userId) order = null;
+  }
   if (!order) throw httpError(404, 'Order not found');
   const full = await prisma.order.findUnique({
     where: { id: orderId },
     include: {
       event: true,
       ticketCategory: true,
+      participant: { select: { id: true, name: true, email: true, mobile: true } },
       payments: { orderBy: { createdAt: 'desc' } },
       documents: true,
       registrations: { include: { digitalTickets: true, ticketCategory: true } },
     },
   });
+  const refunds = await prisma.refund.findMany({
+    where: { orderId },
+    orderBy: { createdAt: 'desc' },
+    select: { id: true, amount: true, status: true, reason: true, gatewayRefundId: true, createdAt: true, processedAt: true, failureReason: true },
+  });
+  const refundedAmount = refunds.filter((r) => r.status === 'PROCESSED').reduce((sum, r) => sum + Number(r.amount || 0), 0);
+  const captured = full.payments.find((p) => ['CAPTURED', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(p.status));
+  const refundableAmount = captured ? Math.max(Number(captured.amount) - refundedAmount - refunds.filter((r) => ['PENDING', 'PROCESSING'].includes(r.status)).reduce((s, r) => s + Number(r.amount || 0), 0), 0) : 0;
   return {
     ...checkoutView(full).order,
     gatewayOrderId: full.gatewayOrderId,
     failureReason: full.failureReason,
+    refundedAmount: refundedAmount.toFixed(2),
+    refundableAmount: refundableAmount.toFixed(2),
     payments: full.payments.map((payment) => ({
       id: payment.id,
       transactionId: payment.gatewayPaymentId,
@@ -344,6 +401,16 @@ async function detail(orderId, userId) {
       errorMessage: payment.errorMessage,
       paidAt: payment.paidAt,
       createdAt: payment.createdAt,
+    })),
+    refunds: refunds.map((refund) => ({
+      id: refund.id,
+      amount: Number(refund.amount).toFixed(2),
+      status: refund.status,
+      reason: refund.reason,
+      transactionId: refund.gatewayRefundId,
+      createdAt: refund.createdAt,
+      processedAt: refund.processedAt,
+      failureReason: refund.failureReason,
     })),
     documents: full.documents.map((document) => ({
       id: document.id,

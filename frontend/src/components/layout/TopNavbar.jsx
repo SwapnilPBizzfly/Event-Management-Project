@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
@@ -12,15 +12,12 @@ import { isOrganizer } from '../../utils/roles';
 
 export default function TopNavbar() {
   const { user, logout } = useAuth();
-  const { theme, toggleTheme, saving } = useTheme();
+  const { theme, toggleTheme, saving, sidebarDrawerOpen, setSidebarDrawerOpen } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchOpen, setSearchOpen] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [themeError, setThemeError] = useState('');
-  const menuRef = useRef(null);
-  const triggerRef = useRef(null);
 
   const organizer = isOrganizer(user?.role);
   const roleLabel = organizer ? 'Organizer' : 'Participant';
@@ -29,29 +26,7 @@ export default function TopNavbar() {
   useEffect(() => {
     setSearchOpen(false);
     setProfileOpen(false);
-    setMobileOpen(false);
   }, [location.pathname]);
-
-  useEffect(() => {
-    if (!mobileOpen) return undefined;
-    const onKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        setMobileOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-    const onPointerDown = (event) => {
-      if (!menuRef.current?.contains(event.target) && !triggerRef.current?.contains(event.target)) {
-        setMobileOpen(false);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('pointerdown', onPointerDown);
-    };
-  }, [mobileOpen]);
 
   async function changeTheme() {
     setThemeError('');
@@ -61,7 +36,6 @@ export default function TopNavbar() {
   function signOut() {
     logout();
     setProfileOpen(false);
-    setMobileOpen(false);
     navigate('/login', { replace: true });
   }
 
@@ -69,16 +43,16 @@ export default function TopNavbar() {
     <Brand to={dashboardPath}/>
     <GlobalSearch user={user} open={searchOpen} onOpenChange={setSearchOpen}/>
     <button
-      ref={triggerRef}
-      className="menu-toggle"
-      onClick={() => setMobileOpen((value) => !value)}
-      aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
-      aria-expanded={mobileOpen}
-      aria-controls="auth-mobile-menu"
+      type="button"
+      className="menu-toggle dashboard-drawer-toggle"
+      onClick={() => setSidebarDrawerOpen((value) => !value)}
+      aria-label={sidebarDrawerOpen ? 'Close navigation menu' : 'Open navigation menu'}
+      aria-expanded={sidebarDrawerOpen}
+      aria-controls="app-sidebar"
     >
-      {mobileOpen ? <X/> : <Menu/>}
+      {sidebarDrawerOpen ? <X/> : <Menu/>}
     </button>
-    <nav ref={menuRef} id="auth-mobile-menu" className={`nav-links nav-links-authenticated ${mobileOpen ? 'open' : ''}`}>
+    <nav className="nav-links nav-links-authenticated">
       {/* Page navigation lives in the role-specific sidebar; the shared top bar
           keeps only global utilities (search, alerts, theme, account). */}
       <NotificationBell user={user} onOpen={() => { setSearchOpen(false); setProfileOpen(false); }}/>

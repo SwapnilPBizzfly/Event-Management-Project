@@ -1,8 +1,9 @@
 ﻿import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, CalendarDays } from 'lucide-react';
+import { ArrowRight, CalendarDays, Download } from 'lucide-react';
 import Footer from '../../components/common/Footer';
 import EventCard from '../../components/common/EventCard';
+import EventImage from '../../components/common/EventImage';
 import ProfileCard from '../../components/dashboard/ProfileCard';
 import ParticipantStats from '../../components/dashboard/participant/ParticipantStats';
 import AttendanceOverview from '../../components/dashboard/participant/AttendanceOverview';
@@ -14,6 +15,7 @@ import { useToast } from '../../context/ToastContext';
 import { api } from '../../services/api';
 import { eventService } from '../../services/eventService';
 import { registrationService } from '../../services/registrationService';
+import { downloadBlob } from '../../services/paymentService';
 import {
   ConfirmationModal,
   DashboardHeader,
@@ -24,6 +26,7 @@ import {
   SearchFilter,
   Skeleton,
 } from '../../components/common/ui';
+import Modal from '../../components/common/Modal';
 import { subscribeToNotifications } from '../../utils/notificationEvents';
 
 const ended = (row) => new Date(row.event.endAt || row.event.eventDate) <= new Date();
@@ -48,9 +51,18 @@ const FILTERS = [
   ['event-cancelled', 'Event cancelled'],
 ];
 
+const PAYMENT_FILTERS = [
+  ['', 'All payment statuses'],
+  ['PENDING', 'Payment pending'],
+  ['PAID', 'Paid'],
+  ['NOT_REQUIRED', 'Free'],
+  ['FAILED', 'Failed'],
+  ['REFUNDED', 'Refunded'],
+];
+
 export default function ParticipantDashboard({ historyOnly = false, initialFilter = 'all' }) {
   const { user } = useAuth();
-  const { formatDateTime, formatDateParts } = useTheme();
+  const { formatDateTime, formatDateParts, formatCurrency } = useTheme();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const [overview, setOverview] = useState(null);
@@ -68,17 +80,23 @@ export default function ParticipantDashboard({ historyOnly = false, initialFilte
   const [cancelling, setCancelling] = useState(false);
   const filter = historyOnly ? (params.get('filter') || initialFilter) : 'all';
   const focusedRegistrationId = historyOnly ? (params.get('registrationId') || '') : '';
+  const [filterEvents, setFilterEvents] = useState([]);
+  const [eventFilter, setEventFilter] = useState('');
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState('');
+  const [detail, setDetail] = useState(null);
 
   const loadOverview = useCallback(async () => {
     setOverviewLoading(true);
     setOverviewError('');
     try {
-      const [dashboard, browse] = await Promise.all([
+      const [dashboard, browse, allEvents] = await Promise.all([
         api.get('/participant/dashboard'),
         eventService.list({ availableOnly: true, limit: 3 }).catch(() => ({ events: [] })),
+        eventService.list({ limit: 100 }).catch(() => ({ events: [] })),
       ]);
       setOverview(dashboard.data.data);
       setRecommendations(browse.events || []);
+      setFilterEvents(allEvents.events || []);
     } catch (error) {
       setOverviewError(error.message || 'Could not load your dashboard.');
     } finally {
@@ -98,7 +116,16 @@ export default function ParticipantDashboard({ historyOnly = false, initialFilte
       setHistoryLoading(true);
       setHistoryError('');
       try {
-        const data = await registrationService.minePage({ q: query, page, limit: 10, registrationId: focusedRegistrationId });
+        const registrationStatus = filter === 'cancelled' ? 'CANCELLED' : '';
+        const data = await registrationService.minePage({
+          q: query,
+          page,
+          limit: 10,
+          registrationId: focusedRegistrationId,
+          eventId: eventFilter,
+          paymentStatus: paymentStatusFilter,
+          status: registrationStatus,
+        });
         setHistoryRows(data.registrations);
         setPagination(data.pagination);
       } catch (error) {
@@ -108,7 +135,7 @@ export default function ParticipantDashboard({ historyOnly = false, initialFilte
       }
     }, 200);
     return () => clearTimeout(timer);
-  }, [historyOnly, query, page, refresh, focusedRegistrationId]);
+  }, [historyOnly, query, page, refresh, focusedRegistrationId, filter, eventFilter, paymentStatusFilter]);
 
   useEffect(() => {
     if (!historyOnly || !focusedRegistrationId || historyLoading) return;
@@ -122,12 +149,33 @@ export default function ParticipantDashboard({ historyOnly = false, initialFilte
       await registrationService.cancel(cancelTarget.id);
       toast('Registration cancelled and the seat released.');
       setCancelTarget(null);
+      setDetail(null);
       setRefresh((value) => value + 1);
       await loadOverview();
     } catch (error) {
       setHistoryError(error.message || 'Could not cancel this registration.');
     } finally {
       setCancelling(false);
+    }
+  }
+
+  async function openDetails(row) {
+    setDetail({ loading: true, error: '' });
+    try {
+      const data = await registrationService.detail(row.id);
+      setDetail({ loading: false, data });
+    } catch (error) {
+      setDetail({ loading: false, error: error.message || 'Could not load registration details.' });
+    }
+  }
+
+  async function downloadConfirmation(row) {
+    try {
+      const url = await registrationService.confirmationBlob(row.id);
+      downloadBlob(url, `${row.registrationNumber || 'registration'}-confirmation.pdf`);
+      toast('Confirmation downloaded.');
+    } catch (error) {
+      toast(error.message || 'Could not download the confirmation.', 'error');
     }
   }
 
@@ -207,6 +255,24 @@ export default function ParticipantDashboard({ historyOnly = false, initialFilte
         </div>
       )}
 
+      {historyOnly && (
+        <div className="registration-filters">
+          <label>
+            Event
+            <select value={eventFilter} onChange={(event) => { setEventFilter(event.target.value); setPage(1); }}>
+              <option value="">All events</option>
+              {filterEvents.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+            </select>
+          </label>
+          <label>
+            Payment status
+            <select value={paymentStatusFilter} onChange={(event) => { setPaymentStatusFilter(event.target.value); setPage(1); }}>
+              {PAYMENT_FILTERS.map(([value, label]) => <option key={value || 'all'} value={value}>{label}</option>)}
+            </select>
+          </label>
+        </div>
+      )}
+
       {historyError && <ErrorState message={historyError} onRetry={() => setRefresh((value) => value + 1)} />}
 
       <div className="dash-subhead">
@@ -233,8 +299,20 @@ export default function ParticipantDashboard({ historyOnly = false, initialFilte
               'event-cancelled': 'Event cancelled',
             };
             const parts = formatDateParts(row.event.eventDate);
+            const paymentMethodLabels = { AT_VENUE: 'Pay at venue', ONLINE: 'Online', FREE: 'Free' };
+            const paymentStatusLabels = {
+              NOT_REQUIRED: 'No payment required', PENDING: 'Payment pending', PAID: 'Paid',
+              FAILED: 'Payment failed', REFUNDED: 'Refunded',
+            };
             return (
               <article id={`registration-${row.id}`} className={`reg-row ${focusedRegistrationId === row.id ? 'is-focused' : ''}`} key={row.id}>
+                <div className="reg-art">
+                  <EventImage
+                    src={row.event.imageUrl || `/api/events/${row.event.id}/image`}
+                    alt={`Cover for ${row.event.title}`}
+                    fallbackLabel={row.event.eventType || 'Event'}
+                  />
+                </div>
                 <div className="reg-date">
                   <strong>{parts.day}</strong>
                   <span>{parts.month}</span>
@@ -243,11 +321,19 @@ export default function ParticipantDashboard({ historyOnly = false, initialFilte
                   <h3>{row.event.title}</h3>
                   <span><CalendarDays size={14} aria-hidden="true" />{formatDateTime(row.event.eventDate)}</span>
                   <span>{row.event.venueName || row.event.location}{row.event.city ? ` · ${row.event.city}` : ''}</span>
-                  <small>Registered {formatDateTime(row.registeredAt)} · {row.firstName} {row.lastName} · {row.emailSnapshot}</small>
+                  <small>Registered {formatDateTime(row.registeredAt)} · {row.participantName || `${row.firstName || ''} ${row.lastName || ''}`.trim() || row.emailSnapshot}</small>
+                  <small>Registration ID: {row.registrationNumber || row.id}</small>
+                  <small>
+                    {row.ticketCategoryName || row.ticketCategory || 'Ticket'} · {row.quantity || 1} seat{(row.quantity || 1) === 1 ? '' : 's'} · {Number(row.totalAmount) > 0 ? formatCurrency(row.totalAmount) : 'Free'}
+                  </small>
+                  <small>{paymentMethodLabels[row.paymentMethod] || row.paymentMethod || '—'} · {paymentStatusLabels[row.paymentStatus] || row.paymentStatus || '—'}</small>
                 </div>
                 <span className={`status ${status === 'upcoming' ? 'status-live' : status === 'cancelled' ? 'status-cancel' : ''}`}>{labels[status]}</span>
-                <Link className="btn btn-outline btn-sm" to={`/participant/events/${row.event.id}`}>Details</Link>
-                {canCancel(row) && <button type="button" className="btn btn-outline btn-sm" onClick={() => setCancelTarget(row)}>Cancel</button>}
+                <div className="reg-actions">
+                  <button type="button" className="btn btn-outline btn-sm" onClick={() => openDetails(row)}>Details</button>
+                  <button type="button" className="btn btn-outline btn-sm" onClick={() => downloadConfirmation(row)}><Download size={14} aria-hidden="true" /> Confirmation</button>
+                  {canCancel(row) && <button type="button" className="btn btn-outline btn-sm" onClick={() => setCancelTarget(row)}>Cancel</button>}
+                </div>
               </article>
             );
           })}
@@ -270,6 +356,42 @@ export default function ParticipantDashboard({ historyOnly = false, initialFilte
           onPage={setPage}
         />
       )}
+
+      <Modal
+        open={Boolean(detail)}
+        onClose={() => setDetail(null)}
+        title="Registration details"
+        description={detail?.data?.registration?.event?.title || ''}
+        size="medium"
+      >
+        {detail?.loading && <LoadingState label="Loading registration details…" />}
+        {detail?.error && <ErrorState message={detail.error} onRetry={() => detail?.data && openDetails(detail.data.registration)} />}
+        {detail?.data && !detail.loading && (
+          <div className="registration-details">
+            <dl>
+              <div><dt>Registration ID</dt><dd>{detail.data.registration.registrationNumber || detail.data.registration.id}</dd></div>
+              <div><dt>Status</dt><dd>{detail.data.registration.status}</dd></div>
+              <div><dt>Ticket category</dt><dd>{detail.data.registration.ticketCategoryName || 'Ticket'}</dd></div>
+              <div><dt>Quantity</dt><dd>{detail.data.registration.quantity || 1}</dd></div>
+              <div><dt>Total</dt><dd>{Number(detail.data.registration.totalAmount) > 0 ? formatCurrency(detail.data.registration.totalAmount) : 'Free'}</dd></div>
+              <div><dt>Payment method</dt><dd>{detail.data.registration.paymentMethod || '—'}</dd></div>
+              <div><dt>Payment status</dt><dd>{detail.data.registration.paymentStatus || '—'}</dd></div>
+              <div><dt>Registered</dt><dd>{formatDateTime(detail.data.registration.registeredAt)}</dd></div>
+              {detail.data.registration.orderId && <div><dt>Order</dt><dd><Link to={`/participant/payments?orderId=${detail.data.registration.orderId}`}>View payment details</Link></dd></div>}
+            </dl>
+            {detail.data.tickets?.length > 0 && (
+              <div className="detail-tickets">
+                <strong>Tickets</strong>
+                <ul>{detail.data.tickets.map((ticket) => <li key={ticket.id}>{ticket.ticketNumber} · Seat {ticket.seatNumber || '—'} · {ticket.status}</li>)}</ul>
+              </div>
+            )}
+            <div className="inline-actions">
+              <button type="button" className="btn btn-dark" onClick={() => downloadConfirmation(detail.data.registration)}><Download size={14} aria-hidden="true" /> Download confirmation</button>
+              <button type="button" className="btn btn-outline" onClick={() => setDetail(null)}>Close</button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <ConfirmationModal
         open={Boolean(cancelTarget)}

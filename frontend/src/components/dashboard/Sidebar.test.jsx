@@ -3,7 +3,7 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { ThemeProvider } from '../../context/ThemeContext';
+import { ThemeProvider, useTheme } from '../../context/ThemeContext';
 import Sidebar from './Sidebar';
 import DashboardLayout from './DashboardLayout';
 import { SIDEBAR_STORAGE_KEY } from '../navigation/navConfig';
@@ -47,12 +47,13 @@ describe('dashboard sidebar', () => {
     localStorage.clear();
   });
 
-  it('renders branded sidebar header without a workspace profile card', () => {
+  it('renders only the collapse control in the sidebar header', () => {
     const { container } = renderSidebar();
     const sidebar = container.querySelector('#app-sidebar');
 
-    expect(within(sidebar).getByRole('link', { name: 'Eventora home' })).toBeTruthy();
-    expect(sidebar.querySelector('.app-sidebar-brand-slot .brand')).toBeTruthy();
+    expect(within(sidebar).queryByRole('link', { name: 'Eventora home' })).toBeNull();
+    expect(sidebar.querySelector('.app-sidebar-brand-slot, .brand')).toBeNull();
+    expect(sidebar.querySelector('.app-sidebar-collapse-btn')).toBeTruthy();
     expect(sidebar.querySelector('.app-sidebar-account, .app-sidebar-avatar')).toBeNull();
     expect(within(sidebar).queryByText('Participant workspace')).toBeNull();
     expect(within(sidebar).queryByText(participant.name)).toBeNull();
@@ -119,13 +120,19 @@ describe('dashboard sidebar', () => {
     expect(sectionFor('Payments & Orders').getAttribute('aria-label')).toBe('Finance');
     expect(sectionFor('Account & Settings').getAttribute('aria-label')).toBe('Account');
     expect(document.querySelectorAll('.app-sidebar-footer-link')).toHaveLength(2);
-    expect(screen.getByRole('link', { name: 'Eventora home' })).toBeTruthy();
+    expect(document.querySelector('#app-sidebar .brand')).toBeNull();
   });
 
-  it('uses the workspace label in the mobile bar and supports collapse', () => {
+  it('supports collapse persistence and an independent mobile drawer', () => {
+    function DrawerProbe() {
+      const { setSidebarDrawerOpen } = useTheme();
+      return <button type="button" onClick={() => setSidebarDrawerOpen(true)}>Open drawer</button>;
+    }
+
     render(
       <ThemeProvider>
         <MemoryRouter initialEntries={['/participant/dashboard']}>
+          <DrawerProbe/>
           <Routes>
             <Route path="/participant/dashboard" element={<DashboardLayout/>}/>
           </Routes>
@@ -133,11 +140,15 @@ describe('dashboard sidebar', () => {
       </ThemeProvider>,
     );
 
-    expect(document.querySelector('.dashboard-mobile-bar').textContent).toContain('Participant workspace');
+    expect(document.querySelector('.dashboard-mobile-bar')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
     expect(localStorage.getItem(SIDEBAR_STORAGE_KEY)).toBe('1');
     expect(document.querySelector('#app-sidebar').classList.contains('is-collapsed')).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open drawer' }));
+    expect(document.querySelector('#app-sidebar').classList.contains('is-open')).toBe(true);
+    expect(document.querySelector('.dashboard-scrim')).toBeTruthy();
   });
 
   it.each([

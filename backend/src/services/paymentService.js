@@ -69,8 +69,14 @@ async function verify(userId, input) {
     signature: input.razorpaySignature,
   })) {
     await activityLogRepository.create({
-      adminId: userId,
+      adminId: order.event?.organizerId || null,
+      actorId: userId,
+      actorRole: 'PARTICIPANT',
+      eventId: order.eventId,
+      registrationId: order.registrations?.[0]?.id || null,
+      orderId: order.id,
       action: 'PAYMENT_SIGNATURE_INVALID',
+      activityType: 'PAYMENT_FAILED',
       description: `Invalid payment signature for order ${order.orderNumber}.`,
       entityType: 'ORDER',
       entityId: order.id,
@@ -140,10 +146,16 @@ async function recordFailure(orderId, { reason = 'Payment was not completed.', p
     const event = await tx.event.findUnique({ where: { id: order.eventId }, select: { organizerId: true } });
     await activityLogRepository.create({
       adminId: event?.organizerId || null,
+      actorRole: 'SYSTEM',
+      eventId: order.eventId,
+      registrationId: registrations[0]?.id || null,
+      orderId,
       action: 'PAYMENT_FAILED',
+      activityType: 'PAYMENT_FAILED',
       description: `Payment failed for order ${order.orderNumber}: ${String(reason).slice(0, 200)}.`,
       entityType: 'ORDER',
       entityId: orderId,
+      dedupeKey: `payment-failed:${orderId}`,
     }, tx);
     return { ignored: false, status: 'FAILED' };
   });
@@ -187,8 +199,14 @@ async function cancelOrder(orderId, user) {
       }
     }
     await activityLogRepository.create({
-      adminId: user.id,
+      adminId: order.event?.organizerId || null,
+      actorId: user.id,
+      actorRole: user.role,
+      eventId: order.eventId,
+      registrationId: registrations[0]?.id || null,
+      orderId,
       action: 'ORDER_CANCELLED',
+      activityType: 'ORDER_CANCELLED',
       description: `Order ${order.orderNumber} was cancelled by the participant.`,
       entityType: 'ORDER',
       entityId: orderId,
@@ -217,8 +235,13 @@ async function expireOrder(orderId) {
       }
     }
     await activityLogRepository.create({
-      adminId: null,
+      adminId: order.event?.organizerId || null,
+      actorRole: 'SYSTEM',
+      eventId: order.eventId,
+      registrationId: registrations[0]?.id || null,
+      orderId,
       action: 'ORDER_EXPIRED',
+      activityType: 'ORDER_EXPIRED',
       description: `Order ${order.orderNumber} expired before payment.`,
       entityType: 'ORDER',
       entityId: orderId,
@@ -383,19 +406,28 @@ async function requestRefund(requester, input) {
     });
     const remaining = Number(locked[0].amount) - Number(reserved._sum.amount || 0);
     if (remaining <= 0) throw httpError(409, 'This payment has already been fully refunded.');
+    const requested = Number(input.amount);
+    const amount = Number.isFinite(requested) && requested > 0 ? Math.min(requested, remaining) : remaining;
+    if (amount <= 0) throw httpError(400, 'Refund amount must be greater than zero.');
     refund = await tx.refund.create({
       data: {
         paymentId: payment.id,
         orderId: order.id,
-        amount: remaining.toFixed(2),
+        amount: amount.toFixed(2),
         reason: input.reason,
         requestedById: requester.id,
         status: 'PENDING',
       },
     });
     await activityLogRepository.create({
-      adminId: requester.id,
+      adminId: order.event?.organizerId || null,
+      actorId: requester.id,
+      actorRole: requester.role,
+      eventId: order.eventId,
+      orderId: order.id,
+      paymentId: payment.id,
       action: 'REFUND_REQUESTED',
+      activityType: 'REFUND_REQUESTED',
       description: `Refund requested for order ${order.orderNumber}.`,
       entityType: 'REFUND',
       entityId: refund.id,
@@ -480,8 +512,14 @@ async function processRefund(refundId, approver) {
         data: { status: 'FAILED', failureReason: String(error?.message || error).slice(0, 500) },
       }).catch(() => {});
       await activityLogRepository.create({
-        adminId: approver.id,
+        adminId: refund.order?.event?.organizerId || null,
+        actorId: approver.id,
+        actorRole: approver.role,
+        eventId: refund.order?.eventId || null,
+        orderId: refund.orderId,
+        paymentId: refund.paymentId,
         action: 'REFUND_FAILED',
+        activityType: 'REFUND_FAILED',
         description: `Refund ${refund.id} could not be processed.`,
         entityType: 'REFUND',
         entityId: refund.id,
@@ -505,12 +543,19 @@ async function processRefund(refundId, approver) {
       });
     }
     await activityLogRepository.create({
-      adminId: approver.id,
+      adminId: refund.order?.event?.organizerId || null,
+      actorId: approver.id,
+      actorRole: approver.role,
+      eventId: refund.order?.eventId || null,
+      orderId: refund.orderId,
+      paymentId: refund.paymentId,
       action: 'REFUND_PROCESSED',
+      activityType: 'REFUND_PROCESSED',
       description: `Refund ${refund.id} processed through ${gatewayRefund.id}.`,
       entityType: 'REFUND',
       entityId: refund.id,
       metadata: { amount: Number(refund.amount).toFixed(2), full },
+      dedupeKey: `refund-processed:${refund.id}`,
     }, tx);
     return { ...updated, full };
   });
@@ -562,10 +607,17 @@ async function rejectRefund(refundId, approver) {
   if (!result.count) throw httpError(409, 'This refund is no longer pending.');
   await activityLogRepository.create({
     adminId: approver.id,
+    actorId: approver.id,
+    actorRole: approver.role,
+    eventId: refund.order?.eventId || null,
+    orderId: refund.orderId,
+    paymentId: refund.paymentId,
     action: 'REFUND_REJECTED',
+    activityType: 'REFUND_REJECTED',
     description: `Refund ${refund.id} was rejected for order ${refund.order?.orderNumber}.`,
     entityType: 'REFUND',
     entityId: refund.id,
+    dedupeKey: `refund-rejected:${refund.id}`,
   });
   await notifySafely(notificationService.createNotification({
     userId: refund.order?.participantId || refund.requestedById,
@@ -614,33 +666,69 @@ async function listPendingRefunds(requester) {
   });
 }
 
+function moneyNumber(value) {
+  const amount = Number(value || 0);
+  return Number.isFinite(amount) ? amount : 0;
+}
+
+function roundMoney(value) {
+  return moneyNumber(value).toFixed(2);
+}
+
 async function analytics(filter = {}) {
   const where = filter.organizerId ? { event: { organizerId: filter.organizerId } } : {};
   const refundWhere = { status: 'PROCESSED' };
   if (filter.organizerId) refundWhere.order = { event: { organizerId: filter.organizerId } };
-  const [grouped, refunds, paymentGroups, totalOrders] = await Promise.all([
+  const paymentWhere = filter.organizerId ? { order: { event: { organizerId: filter.organizerId } } } : {};
+
+  const [grouped, refunds, paymentGroups, totalOrders, capturedPayments, pendingRefunds] = await Promise.all([
     prisma.order.groupBy({ by: ['status'], where, _sum: { total: true }, _count: { _all: true } }),
-    prisma.refund.aggregate({ where: refundWhere, _sum: { amount: true } }),
-    prisma.payment.groupBy({ by: ['status'], where: { order: where }, _count: { _all: true } }),
+    prisma.refund.aggregate({ where: refundWhere, _sum: { amount: true }, _count: { _all: true } }),
+    prisma.payment.groupBy({ by: ['status'], where: paymentWhere, _count: { _all: true } }),
     prisma.order.aggregate({ where, _sum: { total: true }, _count: { _all: true } }),
+    prisma.payment.aggregate({
+      where: { ...paymentWhere, status: { in: ['CAPTURED', 'PARTIALLY_REFUNDED', 'REFUNDED'] } },
+      _sum: { amount: true },
+      _count: { _all: true },
+    }),
+    prisma.refund.aggregate({
+      where: { ...refundWhere, status: undefined },
+      _count: { _all: true },
+    }).catch(() => ({ _count: { _all: 0 } })),
   ]);
-  const byStatus = Object.fromEntries(grouped.map((row) => [row.status, { count: row._count._all, total: Number(row._sum.total || 0) }]));
+
+  const byStatus = Object.fromEntries(grouped.map((row) => [row.status, { count: row._count._all, total: moneyNumber(row._sum.total) }]));
   const paymentsByStatus = Object.fromEntries(paymentGroups.map((row) => [row.status, row._count._all]));
   const free = await prisma.order.count({ where: { ...where, total: 0, status: 'PAID' } });
-  const collection = byStatus.PAID?.total || 0;
-  const refundAmount = Number(refunds._sum.amount || 0);
+  const collection = moneyNumber(byStatus.PAID?.total);
+  const capturedCollection = moneyNumber(capturedPayments._sum.amount);
+  const grossRevenue = capturedCollection > 0 ? capturedCollection : collection;
+  const refundAmount = moneyNumber(refunds._sum.amount);
+  const pendingRefundCount = await prisma.refund.count({
+    where: filter.organizerId
+      ? { status: { in: ['PENDING', 'PROCESSING'] }, order: { event: { organizerId: filter.organizerId } } }
+      : { status: { in: ['PENDING', 'PROCESSING'] } },
+  });
+
   return {
     totalOrders: totalOrders._count._all,
     totalRegistrations: totalOrders._count._all,
     paidRegistrations: byStatus.PAID?.count || 0,
+    paidOrders: byStatus.PAID?.count || 0,
     freeRegistrations: free,
     pendingPayments: (byStatus.CREATED?.count || 0) + (byStatus.PENDING?.count || 0),
-    failedPayments: (byStatus.FAILED?.count || 0) + (paymentsByStatus.FAILED || 0),
+    failedPayments: (byStatus.FAILED?.count || 0),
+    failedTransactions: paymentsByStatus.FAILED || 0,
     cancelledOrders: byStatus.CANCELLED?.count || 0,
     expiredOrders: byStatus.EXPIRED?.count || 0,
-    totalCollection: collection.toFixed(2),
-    refundAmount: refundAmount.toFixed(2),
-    netRevenue: (collection - refundAmount).toFixed(2),
+    successfulTransactions: (paymentsByStatus.CAPTURED || 0) + (paymentsByStatus.PARTIALLY_REFUNDED || 0) + (paymentsByStatus.REFUNDED || 0),
+    pendingRefunds: pendingRefundCount,
+    processedRefunds: refunds._count?._all || 0,
+    totalCollection: roundMoney(grossRevenue),
+    grossRevenue: roundMoney(grossRevenue),
+    refundAmount: roundMoney(refundAmount),
+    totalRefundedAmount: roundMoney(refundAmount),
+    netRevenue: roundMoney(Math.max(grossRevenue - refundAmount, 0)),
     paymentStatuses: paymentsByStatus,
   };
 }

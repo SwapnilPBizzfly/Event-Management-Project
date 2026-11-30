@@ -9,17 +9,21 @@ import { useToast } from '../../context/ToastContext';
 
 const STATUS_OPTIONS = [
   { value: 'ALL', label: 'All statuses' },
+  { value: 'CREATED', label: 'Created' },
   { value: 'PENDING', label: 'Pending' },
   { value: 'PAID', label: 'Successful' },
   { value: 'FAILED', label: 'Failed' },
-  { value: 'REFUNDED', label: 'Refunded' },
   { value: 'CANCELLED', label: 'Cancelled' },
+  { value: 'EXPIRED', label: 'Expired' },
+  { value: 'REFUNDED', label: 'Refunded' },
 ];
 
 const STATUS_LABELS = {
   CREATED: 'Pending',
   PENDING: 'Pending',
   PAID: 'Successful',
+  CAPTURED: 'Successful',
+  PARTIALLY_REFUNDED: 'Partially refunded',
   FAILED: 'Failed',
   CANCELLED: 'Cancelled',
   EXPIRED: 'Expired',
@@ -27,7 +31,7 @@ const STATUS_LABELS = {
 };
 
 function statusClass(status) {
-  if (status === 'PAID') return 'status-live';
+  if (status === 'PAID' || status === 'CAPTURED') return 'status-live';
   if (['FAILED', 'CANCELLED', 'EXPIRED', 'REFUNDED'].includes(status)) return 'status-cancel';
   return 'status-pending';
 }
@@ -49,9 +53,12 @@ export default function ParticipantPayments() {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const requestRef = useRef(0);
-  const mountedRef = useRef(true);
+  const mountedRef = useRef(false);
 
-  useEffect(() => () => { mountedRef.current = false; }, []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   useEffect(() => {
     const orderId = params.get('orderId');

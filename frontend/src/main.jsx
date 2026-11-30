@@ -13,6 +13,8 @@ import './styles/homepage.css';
 import './styles/theme.css';
 import './styles/golden.css';
 import './styles/profile-settings.css';
+import './styles/event-details.css';
+import './styles/event-image.css';
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>

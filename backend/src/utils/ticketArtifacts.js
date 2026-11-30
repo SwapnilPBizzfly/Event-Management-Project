@@ -86,4 +86,51 @@ async function renderTicketPdf(ticket) {
   return done;
 }
 
-module.exports = { randomCode, serial, sign, verify, qrSvg, qrPng, renderTicketPdf, formatDate };
+async function renderConfirmationPdf(data) {
+  const {
+    eventTitle, eventDate, venue, location, attendeeName, registrationNumber,
+    ticketCategory, quantity, total, paymentMethod, paymentStatus, registeredAt,
+  } = data;
+  const doc = new PDFDocument({ size: 'A4', margin: 48 });
+  const chunks = [];
+  doc.on('data', (chunk) => chunks.push(chunk));
+  const done = new Promise((resolve, reject) => {
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+  });
+
+  doc.rect(0, 0, doc.page.width, 120).fill('#17243A');
+  doc.fillColor('#FFFFFF').fontSize(24).font('Helvetica-Bold').text('EVENTORA', 48, 38);
+  doc.fontSize(11).font('Helvetica').text('Registration confirmation', 48, 76);
+  doc.fillColor('#17243A').moveDown(3);
+  doc.fontSize(18).font('Helvetica-Bold').text(eventTitle || 'Event', { width: 460 });
+  doc.moveDown(0.8).fontSize(10).font('Helvetica').fillColor('#475467');
+  doc.text(`Date: ${formatDate(eventDate)}`);
+  doc.text(`Venue: ${venue || location || '—'}`);
+  doc.moveDown(1.2).fillColor('#17243A').fontSize(12).font('Helvetica-Bold').text('Registration details');
+  doc.moveDown(0.5).fontSize(10).font('Helvetica').fillColor('#475467');
+  doc.text(`Registration ID: ${registrationNumber || '—'}`);
+  doc.text(`Attendee: ${attendeeName || '—'}`);
+  doc.text(`Ticket category: ${ticketCategory || '—'}`);
+  doc.text(`Quantity: ${quantity || 1}`);
+  doc.text(`Total: ${total == null ? '—' : `INR ${Number(total).toFixed(2)}`}`);
+  doc.text(`Payment method: ${paymentMethod || '—'}`);
+  doc.text(`Payment status: ${paymentStatus || '—'}`);
+  doc.text(`Registered on: ${formatDate(registeredAt)}`);
+  doc.moveDown(1.4).fillColor('#17243A').fontSize(9).font('Helvetica-Bold');
+  doc.text('Please carry this confirmation and a valid photo ID to the venue.');
+  doc.end();
+  return done;
+}
+
+module.exports = {
+  randomCode,
+  serial,
+  sign,
+  verify,
+  qrSvg,
+  qrPng,
+  renderTicketPdf,
+  renderConfirmationPdf,
+  formatDate,
+};

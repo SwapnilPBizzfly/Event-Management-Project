@@ -1,0 +1,148 @@
+/* Ticket Types management — scoped additions to the Eventora gold/dark system. */
+
+.organizer-tickets .ticket-event-filter {
+  margin-bottom: 18px;
+  max-width: 520px;
+}
+
+.organizer-tickets .ticket-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.organizer-tickets .ticket-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.organizer-tickets .search-filter {
+  min-width: 210px;
+}
+
+.organizer-tickets .ticket-status-filter select {
+  min-height: 38px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--ui-border-strong, rgba(212, 160, 23, 0.35));
+  background: var(--bg-input, rgba(255, 255, 255, 0.04));
+  color: var(--text-primary, inherit);
+}
+
+.organizer-tickets .ticket-table th,
+.organizer-tickets .ticket-table td {
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.organizer-tickets .ticket-table td:first-child strong,
+.organizer-tickets .ticket-table td:first-child small {
+  display: block;
+}
+
+.organizer-tickets .status {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--text-secondary, #a8a29e);
+}
+
+.organizer-tickets .status-live {
+  background: rgba(34, 197, 94, 0.16);
+  color: #4ade80;
+}
+
+.organizer-tickets .inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.organizer-tickets .inline-actions .btn {
+  gap: 5px;
+}
+
+.modal-backdrop-large .app-modal {
+  width: min(860px, calc(100vw - 32px));
+  max-height: min(92vh, 900px);
+}
+
+.modal-backdrop-large .app-modal-body {
+  max-height: calc(92vh - 150px);
+  overflow-y: auto;
+}
+
+.ticket-form .form-section-label {
+  margin: 8px 0 2px;
+  font-family: var(--font-mono, 'DM Mono', monospace);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent-text, var(--gold-600));
+}
+
+.ticket-form .form-row {
+  align-items: start;
+}
+
+.ticket-form input:disabled,
+.ticket-form select:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.ticket-form-actions {
+  margin-top: 18px;
+}
+
+@media (max-width: 900px) {
+  .organizer-tickets .ticket-toolbar {
+    align-items: stretch;
+  }
+
+  .organizer-tickets .ticket-toolbar-actions {
+    width: 100%;
+  }
+
+  .organizer-tickets .search-filter {
+    flex: 1 1 100%;
+  }
+
+  .organizer-tickets .ticket-event-filter {
+    max-width: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .organizer-tickets .dash-head {
+    align-items: stretch;
+  }
+
+  .organizer-tickets .dash-head > .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .ticket-form .form-row {
+    grid-template-columns: 1fr;
+  }
+
+  .modal-backdrop-large .app-modal {
+    width: calc(100vw - 16px);
+    max-height: calc(100vh - 16px);
+  }
+
+  .modal-backdrop-large .app-modal-body {
+    max-height: calc(100vh - 130px);
+  }
+}

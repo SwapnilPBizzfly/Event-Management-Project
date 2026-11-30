@@ -152,59 +152,62 @@ enum EmailStatus {
 }
 
 model User {
-  id                     String                   @id @default(uuid()) @db.Uuid
-  name                   String
-  email                  String                   @unique
-  password               String
-  role                   Role                     @default(PARTICIPANT)
-  createdAt              DateTime                 @default(now()) @map("created_at")
-  updatedAt              DateTime                 @updatedAt @map("updated_at")
-  isActive               Boolean                  @default(true) @map("is_active")
-  mobile                 String?
-  photoUrl               String?
-  designation            String?
-  location               String?
-  dateOfBirth            DateTime?                @map("date_of_birth") @db.Date
-  city                   String?
-  state                  String?
-  country                String?
-  bio                    String?
-  website                String?
-  linkedinUrl            String?                  @map("linkedin_url")
-  twitterUrl             String?                  @map("twitter_url")
-  instagramUrl           String?                  @map("instagram_url")
-  facebookUrl            String?                  @map("facebook_url")
-  emailVerifiedAt        DateTime?                @map("email_verified_at")
-  phoneVerifiedAt        DateTime?                @map("phone_verified_at")
+  id                        String                   @id @default(uuid()) @db.Uuid
+  name                      String
+  email                     String                   @unique
+  password                  String
+  role                      Role                     @default(PARTICIPANT)
+  createdAt                 DateTime                 @default(now()) @map("created_at")
+  updatedAt                 DateTime                 @updatedAt @map("updated_at")
+  isActive                  Boolean                  @default(true) @map("is_active")
+  mobile                    String?
+  photoUrl                  String?
+  designation               String?
+  location                  String?
+  dateOfBirth               DateTime?                @map("date_of_birth") @db.Date
+  city                      String?
+  state                     String?
+  country                   String?
+  bio                       String?
+  website                   String?
+  linkedinUrl               String?                  @map("linkedin_url")
+  twitterUrl                String?                  @map("twitter_url")
+  instagramUrl              String?                  @map("instagram_url")
+  facebookUrl               String?                  @map("facebook_url")
+  emailVerifiedAt           DateTime?                @map("email_verified_at")
+  phoneVerifiedAt           DateTime?                @map("phone_verified_at")
   // TOTP secrets are encrypted at rest; plaintext is never stored. A pending
   // secret is only promoted after the user proves they scanned it.
-  twoFactorSecret        String?                  @map("two_factor_secret")
-  twoFactorPendingSecret String?                  @map("two_factor_pending_secret")
-  twoFactorPendingExpiresAt DateTime?             @map("two_factor_pending_expires_at")
-  twoFactorEnabledAt     DateTime?                @map("two_factor_enabled_at")
-  organizerStatus        OrganizerApprovalStatus? @map("organizer_status")
-  organizerNote          String?                  @map("organizer_note")
-  organizerApprovedAt    DateTime?                @map("organizer_approved_at")
-  organizerApprovedById  String?                  @map("organizer_approved_by_id") @db.Uuid
-  organizerApprovedBy    User?                    @relation("OrganizerApproval", fields: [organizerApprovedById], references: [id], onDelete: SetNull)
-  organizerApprovals     User[]                   @relation("OrganizerApproval")
-  organization           Organization?
-  preferences            UserPreference?
-  notifications          Notification[]
-  subscription           Subscription?
-  feedback               Feedback[]
-  events                 Event[]
-  registrations          Registration[]
-  activityLogs           ActivityLog[]
-  orders                 Order[]
-  refundRequests         Refund[]                 @relation("RefundRequester")
-  refundProcesses        Refund[]                 @relation("RefundProcessor")
-  checkedInTickets       DigitalTicket[]          @relation("TicketChecker")
-  platformSettingUpdates PlatformSettings[]       @relation("PlatformSettingsUpdater")
-  sessions               UserSession[]
-  passwordHistory        PasswordHistory[]
-  recoveryCodes          TwoFactorRecoveryCode[]
-  privacyRequests        PrivacyRequest[]
+  twoFactorSecret           String?                  @map("two_factor_secret")
+  twoFactorPendingSecret    String?                  @map("two_factor_pending_secret")
+  twoFactorPendingExpiresAt DateTime?                @map("two_factor_pending_expires_at")
+  twoFactorEnabledAt        DateTime?                @map("two_factor_enabled_at")
+  organizerStatus           OrganizerApprovalStatus? @map("organizer_status")
+  organizerNote             String?                  @map("organizer_note")
+  organizerApprovedAt       DateTime?                @map("organizer_approved_at")
+  organizerApprovedById     String?                  @map("organizer_approved_by_id") @db.Uuid
+  organizerApprovedBy       User?                    @relation("OrganizerApproval", fields: [organizerApprovedById], references: [id], onDelete: SetNull)
+  organizerApprovals        User[]                   @relation("OrganizerApproval")
+  organization              Organization?
+  preferences               UserPreference?
+  notifications             Notification[]
+  subscription              Subscription?
+  feedback                  Feedback[]
+  events                    Event[]
+  registrations             Registration[]
+  // Legacy admin_id relationship from the original admin activity log.
+  activityLogs              ActivityLog[]            @relation("ActivityOwner")
+  // activities performed by this user (organizer or participant).
+  actedActivities           ActivityLog[]            @relation("ActivityActor")
+  orders                    Order[]
+  refundRequests            Refund[]                 @relation("RefundRequester")
+  refundProcesses           Refund[]                 @relation("RefundProcessor")
+  checkedInTickets          DigitalTicket[]          @relation("TicketChecker")
+  platformSettingUpdates    PlatformSettings[]       @relation("PlatformSettingsUpdater")
+  sessions                  UserSession[]
+  passwordHistory           PasswordHistory[]
+  recoveryCodes             TwoFactorRecoveryCode[]
+  privacyRequests           PrivacyRequest[]
 
   @@index([role, organizerStatus])
   @@map("users")
@@ -252,12 +255,14 @@ model Event {
   feedback             Feedback[]
   ticketCategories     TicketCategory[]
   orders               Order[]
+  activityLogs         ActivityLog[]
   eventVenue           EventVenue?
   eventTicket          EventTicket?
   registrationSettings EventRegistrationSettings?
 
   @@index([eventDate])
   @@index([organizerId])
+  @@index([organizerId, eventDate])
   @@index([status, eventDate])
   @@index([categoryId])
   @@index([visibility, eventDate])
@@ -330,18 +335,46 @@ model EventRegistrationSettings {
 }
 
 model ActivityLog {
-  id          String   @id @default(uuid()) @db.Uuid
-  adminId     String?  @map("admin_id") @db.Uuid
-  admin       User?    @relation(fields: [adminId], references: [id], onDelete: SetNull)
-  action      String
-  description String
-  entityType  String?  @map("entity_type")
-  entityId    String?  @map("entity_id")
-  metadata    Json?
-  createdAt   DateTime @default(now()) @map("created_at")
+  id             String        @id @default(uuid()) @db.Uuid
+  // Legacy owner column. New writes populate both adminId and actorId so old
+  // dashboard queries keep working while the history page uses actorId.
+  adminId        String?       @map("admin_id") @db.Uuid
+  admin          User?         @relation("ActivityOwner", fields: [adminId], references: [id], onDelete: SetNull)
+  actorId        String?       @map("actor_id") @db.Uuid
+  actor          User?         @relation("ActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorRole      String?       @map("actor_role")
+  eventId        String?       @map("event_id") @db.Uuid
+  event          Event?        @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  registrationId String?       @map("registration_id") @db.Uuid
+  registration   Registration? @relation(fields: [registrationId], references: [id], onDelete: SetNull)
+  orderId        String?       @map("order_id") @db.Uuid
+  order          Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  paymentId      String?       @map("payment_id") @db.Uuid
+  payment        Payment?      @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  // `action` remains for backwards compatibility; activityType is the canonical
+  // action name used by the history API and UI.
+  action         String
+  activityType   String        @map("activity_type")
+  description    String
+  status         String?
+  entityType     String?       @map("entity_type")
+  entityId       String?       @map("entity_id")
+  metadata       Json?
+  dedupeKey      String?       @unique @map("dedupe_key")
+  isTestData     Boolean       @default(false) @map("is_test_data")
+  // Activity timestamps are server-generated instants, not event dates.
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([createdAt])
   @@index([adminId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([eventId, createdAt])
+  @@index([registrationId, createdAt])
+  @@index([orderId, createdAt])
+  @@index([paymentId, createdAt])
+  @@index([activityType, createdAt])
+  @@index([status, createdAt])
+  @@index([isTestData, createdAt])
   @@index([entityType, entityId, createdAt])
   @@map("admin_activity_logs")
 }
@@ -412,22 +445,22 @@ model UserPreference {
 
   // Per-channel notification matrix. `transactional*` and `security*` are
   // mandatory and are forced on by the API.
-  eventsEmail              Boolean @default(true) @map("events_email")
-  eventsInApp              Boolean @default(true) @map("events_in_app")
-  ticketsEmail             Boolean @default(true) @map("tickets_email")
-  ticketsInApp             Boolean @default(true) @map("tickets_in_app")
-  paymentsEmail            Boolean @default(true) @map("payments_email")
-  paymentsInApp            Boolean @default(true) @map("payments_in_app")
-  accountEmail             Boolean @default(true) @map("account_email")
-  accountInApp             Boolean @default(true) @map("account_in_app")
-  remindersEmail           Boolean @default(true) @map("reminders_email")
-  remindersInApp           Boolean @default(true) @map("reminders_in_app")
-  promotionsEmail          Boolean @default(false) @map("promotions_email")
-  promotionsInApp          Boolean @default(false) @map("promotions_in_app")
-  transactionalEmail       Boolean @default(true) @map("transactional_email")
-  transactionalInApp       Boolean @default(true) @map("transactional_in_app")
-  securityEmail            Boolean @default(true) @map("security_email")
-  securityInApp            Boolean @default(true) @map("security_in_app")
+  eventsEmail        Boolean @default(true) @map("events_email")
+  eventsInApp        Boolean @default(true) @map("events_in_app")
+  ticketsEmail       Boolean @default(true) @map("tickets_email")
+  ticketsInApp       Boolean @default(true) @map("tickets_in_app")
+  paymentsEmail      Boolean @default(true) @map("payments_email")
+  paymentsInApp      Boolean @default(true) @map("payments_in_app")
+  accountEmail       Boolean @default(true) @map("account_email")
+  accountInApp       Boolean @default(true) @map("account_in_app")
+  remindersEmail     Boolean @default(true) @map("reminders_email")
+  remindersInApp     Boolean @default(true) @map("reminders_in_app")
+  promotionsEmail    Boolean @default(false) @map("promotions_email")
+  promotionsInApp    Boolean @default(false) @map("promotions_in_app")
+  transactionalEmail Boolean @default(true) @map("transactional_email")
+  transactionalInApp Boolean @default(true) @map("transactional_in_app")
+  securityEmail      Boolean @default(true) @map("security_email")
+  securityInApp      Boolean @default(true) @map("security_in_app")
 
   updatedAt DateTime @updatedAt @map("updated_at")
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -536,6 +569,14 @@ model Registration {
   designation         String?
   specialRequirements String?                   @map("special_requirements")
   attendance          String?                   @default("NOT_ATTENDED")
+  // A registration reserves one or more seats. Checkout orders also store a
+  // quantity, but direct venue-paid/free registrations have no order row.
+  quantity            Int                       @default(1)
+  // Server-calculated charge for the whole reservation (never client input).
+  totalAmount         Decimal                   @default(0) @map("total_amount") @db.Decimal(10, 2)
+  // FREE, ONLINE or AT_VENUE. Online payments are recorded on the order;
+  // this field describes how the participant was asked to settle the charge.
+  paymentMethod       String?                   @map("payment_method")
   registrationNumber  String?                   @unique @map("registration_number")
   ticketCategoryId    String?                   @map("ticket_category_id") @db.Uuid
   orderId             String?                   @map("order_id") @db.Uuid
@@ -549,13 +590,17 @@ model Registration {
   order               Order?                    @relation(fields: [orderId], references: [id], onDelete: SetNull)
   digitalTickets      DigitalTicket[]
   notifications       Notification[]
+  activityLogs        ActivityLog[]
 
   @@unique([eventId, participantId])
   @@index([participantId, status])
   @@index([eventId, status])
+  @@index([eventId, status, paymentStatus])
+  @@index([eventId, registeredAt])
   @@index([orderId])
   @@index([ticketCategoryId])
   @@index([paymentStatus, registeredAt])
+  @@index([eventId, paymentMethod])
   @@map("registrations")
 }
 
@@ -617,6 +662,7 @@ model Order {
   refunds          Refund[]
   documents        PaymentDocument[]
   notifications    Notification[]
+  activityLogs     ActivityLog[]
 
   @@index([participantId, createdAt])
   @@index([eventId, status])
@@ -642,6 +688,7 @@ model Payment {
   updatedAt           DateTime      @updatedAt @map("updated_at")
   order               Order         @relation(fields: [orderId], references: [id], onDelete: Restrict)
   refunds             Refund[]
+  activityLogs        ActivityLog[]
 
   @@index([orderId, createdAt])
   @@index([status, createdAt])

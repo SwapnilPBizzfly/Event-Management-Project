@@ -129,6 +129,11 @@ async function findOrCreateParticipant(index) {
 }
 
 async function main() {
+  if (process.env.NODE_ENV === 'production'
+    && String(process.env.ALLOW_TEST_DATA || '').toLowerCase() !== 'true') {
+    console.log('Demo-registration seed skipped: set ALLOW_TEST_DATA=true to create demo records in production.');
+    return;
+  }
   if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD) {
     throw new Error('ADMIN_EMAIL and ADMIN_PASSWORD are required to own the demo event. Set them in .env.');
   }

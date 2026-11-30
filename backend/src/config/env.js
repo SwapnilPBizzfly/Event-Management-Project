@@ -21,6 +21,9 @@ const config = Object.freeze({
   nodeEnv: process.env.NODE_ENV || 'development',
   port: readPort(process.env.PORT, 8080),
   clientUrl: process.env.CLIENT_URL || 'http://127.0.0.1:5174',
+  // Optional public API origin used when serializing absolute asset URLs.
+  // Useful behind a reverse proxy; the request origin is used when omitted.
+  publicApiUrl: process.env.PUBLIC_API_URL || '',
   jwtSecret: process.env.JWT_SECRET || '',
   // Optional dedicated key for encrypting TOTP secrets. In development we
   // derive a stable key from JWT_SECRET; production deployments should set it.

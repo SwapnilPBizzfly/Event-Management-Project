@@ -1,0 +1,191 @@
+/* Shared, resilient event cover rendering across Eventora. */
+
+.event-image {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  background: linear-gradient(135deg, var(--gold-700, #805500), var(--gold-400, #f5b800));
+  isolation: isolate;
+}
+
+.event-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+.event-image-skeleton {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(
+    100deg,
+    rgba(255, 255, 255, 0.04) 20%,
+    rgba(255, 255, 255, 0.28) 45%,
+    rgba(255, 255, 255, 0.04) 70%
+  );
+  background-size: 220% 100%;
+  animation: event-image-shimmer 1.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.event-image-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 12px;
+  color: var(--gold-900, #3a2a12);
+  background:
+    radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.45), transparent 58%),
+    linear-gradient(135deg, var(--gold-700, #805500), var(--gold-400, #f5b800));
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-align: center;
+  text-transform: uppercase;
+  overflow: hidden;
+}
+
+.event-image-fallback span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-theme='dark'] .event-image-fallback {
+  color: var(--accent-text, #ffb800);
+  background:
+    radial-gradient(circle at 50% 35%, rgba(255, 184, 0, 0.18), transparent 62%),
+    linear-gradient(135deg, #3b2d18, #241d13);
+}
+
+@keyframes event-image-shimmer {
+  from { background-position: 180% 0; }
+  to { background-position: -60% 0; }
+}
+
+/* Cards use a fixed-height art region; the image replaces the decorative art. */
+.card-art .event-image {
+  position: absolute;
+  inset: 0;
+}
+
+.card-art .art-glow,
+.card-art .art-lines {
+  display: none;
+}
+
+.card-art .art-date,
+.card-art .art-tag {
+  z-index: 3;
+  box-shadow: 0 4px 14px rgba(35, 25, 10, 0.18);
+}
+
+/* Upload preview keeps a stable crop without stretching. */
+.ce-preview .event-image {
+  height: 250px;
+  max-height: 250px;
+  border-radius: 9px;
+}
+
+/* Compact thumbnails used by lists and tables. */
+.home-upcoming-thumb,
+.table-event-thumb,
+.overview-event-thumb {
+  flex: none;
+  display: block;
+  width: 46px;
+  height: 46px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle, rgba(128, 85, 0, 0.2));
+  border-radius: 9px;
+  background: var(--bg-card-secondary, var(--gold-100, #fff0bf));
+}
+
+.home-upcoming-thumb .event-image,
+.table-event-thumb .event-image,
+.overview-event-thumb .event-image {
+  border-radius: inherit;
+}
+
+.home-upcoming-thumb .event-image-fallback,
+.table-event-thumb .event-image-fallback,
+.overview-event-thumb .event-image-fallback {
+  gap: 0;
+}
+
+.home-upcoming-thumb .event-image-fallback > span,
+.table-event-thumb .event-image-fallback > span,
+.overview-event-thumb .event-image-fallback > span {
+  display: none;
+}
+
+.home-upcoming-thumb .event-image-fallback svg,
+.table-event-thumb .event-image-fallback svg,
+.overview-event-thumb .event-image-fallback svg {
+  width: 16px;
+  height: 16px;
+}
+
+.table-event-cell {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 180px;
+}
+
+.overview-row .overview-title {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.overview-event-copy {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.overview-event-copy strong,
+.overview-event-copy span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-event-thumb {
+  width: 40px;
+  height: 40px;
+}
+
+@media (max-width: 640px) {
+  .home-upcoming-thumb,
+  .table-event-thumb {
+    width: 40px;
+    height: 40px;
+  }
+
+  .table-event-cell {
+    min-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .event-image-skeleton {
+    animation: none;
+  }
+}

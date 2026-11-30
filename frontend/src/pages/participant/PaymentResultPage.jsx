@@ -74,7 +74,9 @@ export default function PaymentResultPage() {
         <div><dt>Amount</dt><dd>{order.currency || 'INR'} {Number(order.total || 0).toFixed(2)}</dd></div>
         <div><dt>Status</dt><dd><span className="status">{state}</span></dd></div>
         {order.failureReason && <div><dt>Reason</dt><dd>{order.failureReason}</dd></div>}
+        {Number(order.refundedAmount || 0) > 0 && <div><dt>Refunded</dt><dd>{order.currency || 'INR'} {Number(order.refundedAmount).toFixed(2)}</dd></div>}
       </dl>
+      {Array.isArray(order.refunds) && order.refunds.length > 0 && <section className="result-panel" aria-label="Refund history"><h2>Refund history</h2><div className="table-scroll"><table className="data-table"><thead><tr><th>Refund</th><th>Status</th><th>Amount</th><th>Date</th></tr></thead><tbody>{order.refunds.map((refund) => <tr key={refund.id}><td>{refund.transactionId || refund.id.slice(0, 8)}</td><td><span className="status">{String(refund.status || '').toLowerCase()}</span></td><td>{order.currency || 'INR'} {Number(refund.amount || 0).toFixed(2)}</td><td>{refund.processedAt || refund.createdAt ? new Date(refund.processedAt || refund.createdAt).toLocaleString() : '—'}</td></tr>)}</tbody></table></div></section>}
       {paid && <div className="result-actions">
         {tickets.map((ticket) => <React.Fragment key={ticket.id}>
           <Link className="btn btn-dark" to={`/participant/tickets?highlight=${ticket.id}`}>View ticket {ticket.ticketNumber}</Link>

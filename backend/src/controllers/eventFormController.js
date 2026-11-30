@@ -11,7 +11,7 @@ async function create(req, res, next) {
     const event = await eventFormService.create(value, image, req.user);
     res.status(201).json({
       success: true,
-      data: { event: eventFormService.toForm(event) },
+      data: { event: eventFormService.toForm(event, req) },
       message: 'Event created successfully.',
     });
   } catch (error) {
@@ -21,7 +21,7 @@ async function create(req, res, next) {
 
 async function get(req, res, next) {
   try {
-    res.json({ success: true, data: { event: await eventFormService.get(req.params.id, req.user) } });
+    res.json({ success: true, data: { event: await eventFormService.get(req.params.id, req.user, req) } });
   } catch (error) {
     next(error);
   }
@@ -34,7 +34,7 @@ async function update(req, res, next) {
     const event = await eventFormService.update(req.params.id, value, image, req.user);
     res.json({
       success: true,
-      data: { event: eventFormService.toForm(event) },
+      data: { event: eventFormService.toForm(event, req) },
       message: 'Event updated successfully.',
     });
   } catch (error) {
@@ -65,6 +65,8 @@ async function publicImage(req, res, next) {
   try {
     const stored = await eventFormService.publicImage(req.params.id);
     res.set('Cache-Control', 'public, max-age=3600');
+    // Helmet's default same-origin CORP would block a plain cross-origin <img>.
+    res.set('Cross-Origin-Resource-Policy', 'cross-origin');
     res.type(stored.mimeType).send(stored.bytes);
   } catch (error) {
     next(error);

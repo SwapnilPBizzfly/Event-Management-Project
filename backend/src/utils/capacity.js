@@ -10,7 +10,7 @@ function activeSeats(registrations = []) {
   return registrations.reduce((total, registration) => {
     if (registration.status && registration.status !== 'REGISTERED') return total;
     if (registration.paymentStatus && !ACTIVE_PAYMENT_STATUSES.has(registration.paymentStatus)) return total;
-    const quantity = Number(registration.order?.quantity ?? 1);
+    const quantity = Number(registration.order?.quantity ?? registration.quantity ?? 1);
     return total + (Number.isFinite(quantity) && quantity > 0 ? quantity : 1);
   }, 0);
 }

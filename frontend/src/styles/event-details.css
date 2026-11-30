@@ -1,0 +1,579 @@
+/* Eventora event details + registration workflow.
+   Scoped to .event-details-page so the shared golden/legacy detail styles stay
+   untouched. Uses theme.css tokens so light and dark mode are both supported. */
+
+.event-details-page {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  padding-bottom: 48px;
+}
+
+.event-details-grid.detail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.95fr) minmax(300px, 0.85fr);
+  align-items: start;
+  gap: 28px;
+  width: 100%;
+  min-width: 0;
+}
+
+.event-details-main,
+.event-registration-card {
+  min-width: 0;
+}
+
+.event-cover {
+  position: relative;
+  min-width: 0;
+  height: clamp(220px, 30vw, 360px);
+  overflow: hidden;
+  border-radius: var(--radius-xl, 20px);
+  background: linear-gradient(135deg, var(--gold-700, #805500), var(--gold-400, #f5b800));
+  box-shadow: var(--shadow-md, 0 10px 30px rgba(58, 42, 18, 0.12));
+}
+
+.event-cover img,
+.event-cover-placeholder {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text-inverse, #fff9e9);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.event-cover-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(24, 17, 8, 0.02) 35%, rgba(24, 17, 8, 0.72) 100%);
+  pointer-events: none;
+}
+
+.event-cover-labels {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  bottom: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.category-badge,
+.category-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--gold-100, #fff0bf);
+  color: var(--gold-900, #3a2a12);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.event-details-header {
+  padding: 24px 0 18px;
+}
+
+.event-details-header h1 {
+  margin: 6px 0 12px;
+  font-size: clamp(1.9rem, 3.4vw, 3rem);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  color: var(--text-primary, #292524);
+}
+
+.event-details-header .detail-desc {
+  max-width: 74ch;
+  margin: 0 0 18px;
+  color: var(--text-secondary, #78716c);
+  font-size: 1.02rem;
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+
+.organizer-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-secondary, #78716c);
+}
+
+.organizer-line small {
+  display: block;
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.organizer-line strong {
+  color: var(--text-primary, #292524);
+  font-size: 0.95rem;
+}
+
+.organizer-avatar {
+  display: inline-flex;
+  width: 38px;
+  height: 38px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--gold-400, #f5b800);
+  color: var(--gold-900, #3a2a12);
+  font-weight: 800;
+}
+
+.event-info-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 24px;
+}
+
+.event-info-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid var(--border-subtle, rgba(120, 113, 108, 0.2));
+  border-radius: var(--radius-lg, 14px);
+  background: var(--bg-card, var(--paper, #fffdf7));
+  color: var(--text-secondary, #78716c);
+}
+
+.event-info-card svg {
+  color: var(--accent, var(--gold-600, #a66b00));
+  flex: 0 0 auto;
+}
+
+.event-info-card small {
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.event-info-card strong {
+  overflow-wrap: anywhere;
+  color: var(--text-primary, #292524);
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.event-schedule.dashboard-panel {
+  margin: 0;
+  padding: 24px;
+  border-radius: var(--radius-xl, 20px);
+  background: var(--bg-card, var(--paper, #fffdf7));
+}
+
+.section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.section-heading h2 {
+  margin: 4px 0 0;
+  color: var(--text-primary, #292524);
+  font-size: 1.35rem;
+}
+
+.event-schedule .event-detail-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 28px;
+  margin: 0;
+}
+
+.event-schedule .event-detail-list > div {
+  min-width: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-subtle, rgba(120, 113, 108, 0.18));
+}
+
+.event-reminder {
+  margin: 18px 0 0;
+  color: var(--text-secondary, #78716c);
+  font-size: 0.9rem;
+}
+
+.event-registration-card.detail-card {
+  position: sticky;
+  top: 18px;
+  width: 100%;
+  max-width: 100%;
+  padding: 24px;
+  border: 1px solid var(--border-subtle, rgba(120, 113, 108, 0.2));
+  border-radius: var(--radius-xl, 20px);
+  background: var(--bg-card, var(--paper, #fffdf7));
+  box-shadow: var(--shadow-lg, 0 18px 40px rgba(58, 42, 18, 0.15));
+}
+
+.registration-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.event-registration-card h2 {
+  margin: 14px 0 8px;
+  color: var(--text-primary, #292524);
+  font-size: 1.65rem;
+  line-height: 1.15;
+}
+
+.registration-reason {
+  margin: 0 0 18px;
+  color: var(--text-secondary, #78716c);
+  line-height: 1.55;
+}
+
+.registration-summary {
+  display: grid;
+  gap: 0;
+  margin: 0 0 18px;
+  border-top: 1px solid var(--border-subtle, rgba(120, 113, 108, 0.18));
+}
+
+.registration-summary > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-subtle, rgba(120, 113, 108, 0.18));
+}
+
+.registration-summary dt {
+  color: var(--text-secondary, #78716c);
+  font-size: 0.82rem;
+}
+
+.registration-summary dd {
+  margin: 0;
+  color: var(--text-primary, #292524);
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.event-registration-card .event-ticket-list {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.event-registration-card .event-ticket-list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md, 10px);
+  background: var(--neutral-soft, #f5f1e7);
+}
+
+.event-registration-card .event-ticket-list small {
+  display: block;
+  color: var(--text-secondary, #78716c);
+  font-size: 0.75rem;
+}
+
+.quantity-field {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.quantity-field label {
+  color: var(--text-primary, #292524);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.quantity-field > small {
+  color: var(--text-secondary, #78716c);
+}
+
+.quantity-stepper {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) 42px;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid var(--border-strong, rgba(120, 113, 108, 0.35));
+  border-radius: var(--radius-md, 10px);
+  background: var(--bg-input, var(--bg-card, #fffdf7));
+}
+
+.quantity-stepper button {
+  border: 0;
+  background: transparent;
+  color: var(--text-primary, #292524);
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+
+.quantity-stepper button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.quantity-stepper input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  border-left: 1px solid var(--border-subtle, rgba(120, 113, 108, 0.2));
+  border-right: 1px solid var(--border-subtle, rgba(120, 113, 108, 0.2));
+  background: transparent;
+  color: var(--text-primary, #292524);
+  text-align: center;
+  font-weight: 700;
+}
+
+.quantity-stepper input::-webkit-inner-spin-button,
+.quantity-stepper input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.event-registration-card .notice {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md, 10px);
+  background: var(--neutral-soft, #f5f1e7);
+  color: var(--text-primary, #292524);
+  line-height: 1.5;
+}
+
+.event-registration-card .notice-warning {
+  background: var(--warning-soft, #fff6e5);
+  color: var(--warning-text, #b45309);
+}
+
+.event-registration-card .btn.full {
+  width: 100%;
+  max-width: 100%;
+}
+
+.registration-success {
+  padding: 18px;
+  border: 1px solid var(--success, #16a34a);
+  border-radius: var(--radius-lg, 14px);
+  background: var(--success-soft, #eaf8ef);
+}
+
+.success-icon {
+  display: inline-flex;
+  width: 46px;
+  height: 46px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--success, #16a34a);
+  color: #fff;
+}
+
+.registration-success h3 {
+  margin: 12px 0 6px;
+  color: var(--success-text, #15803d);
+  font-size: 1.2rem;
+}
+
+.registration-success > p {
+  margin: 0 0 14px;
+  color: var(--text-primary, #292524);
+  line-height: 1.5;
+}
+
+.registration-success .registration-summary > div {
+  border-color: rgba(22, 163, 74, 0.2);
+}
+
+.registration-success .inline-actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.feedback-panel {
+  margin-top: 22px !important;
+  padding: 18px !important;
+  border-top: 1px solid var(--border-subtle, rgba(120, 113, 108, 0.18));
+}
+
+.feedback-panel h3 {
+  margin: 0 0 12px;
+  color: var(--text-primary, #292524);
+}
+
+:root[data-theme='dark'] .category-badge,
+:root[data-theme='dark'] .category-pill {
+  background: var(--accent-soft-strong, #4a3b22);
+  color: var(--accent-text, #ffb800);
+}
+
+:root[data-theme='dark'] .organizer-avatar {
+  background: var(--accent, #ffb800);
+  color: var(--accent-contrast, #292016);
+}
+
+:root[data-theme='dark'] .success-icon {
+  background: var(--success, #7ee2a8);
+  color: #171410;
+}
+
+@media (max-width: 1180px) {
+  .event-info-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1020px) {
+  .event-details-grid.detail-layout {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 20px;
+  }
+
+  .event-registration-card.detail-card {
+    padding: 20px;
+  }
+}
+
+@media (max-width: 900px) {
+  .event-details-grid.detail-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+  }
+
+  .event-registration-card.detail-card {
+    position: static;
+    width: 100%;
+  }
+
+  .event-info-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .event-details-page {
+    padding-bottom: 32px;
+  }
+
+  .event-cover {
+    height: 210px;
+    border-radius: 14px;
+  }
+
+  .event-cover-labels {
+    left: 14px;
+    right: 14px;
+    bottom: 14px;
+  }
+
+  .event-details-header {
+    padding-top: 18px;
+  }
+
+  .event-info-grid,
+  .event-schedule .event-detail-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .event-schedule.dashboard-panel,
+  .event-registration-card.detail-card {
+    padding: 18px;
+  }
+
+  .event-registration-card h2 {
+    font-size: 1.45rem;
+  }
+
+  .registration-summary > div {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .registration-summary dd {
+    text-align: left;
+  }
+
+  .event-registration-card .btn,
+  .registration-success .btn {
+    width: 100%;
+  }
+}
+
+/* Ticket category selection on the participant event page. */
+.event-ticket-picker {
+  border: 0;
+  margin: 14px 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.event-ticket-picker .ticket-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 8px;
+  border: 1px solid var(--ui-border-strong, rgba(212, 160, 23, 0.28));
+  border-radius: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.event-ticket-picker .ticket-choice.is-selected {
+  border-color: var(--accent, #d4a017);
+  background: color-mix(in srgb, var(--accent, #d4a017) 8%, transparent);
+}
+
+.event-ticket-picker .ticket-choice.is-sold-out {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.event-ticket-picker .ticket-choice input {
+  margin-top: 3px;
+  accent-color: var(--accent, #d4a017);
+}
+
+.event-ticket-picker .ticket-choice-copy {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.event-ticket-picker .ticket-choice-copy strong,
+.event-ticket-picker > .ticket-choice > strong {
+  font-size: 0.9rem;
+}
+
+.event-ticket-picker .ticket-choice small {
+  color: var(--text-secondary, #a8a29e);
+  font-size: 0.75rem;
+}
+

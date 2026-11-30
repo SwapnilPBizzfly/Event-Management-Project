@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Trash2, UploadCloud } from 'lucide-react';
+import EventImage from './EventImage';
 import { ACCEPTED_IMAGE_TYPES, MAX_IMAGE_SIZE, validateImageFile } from '../../utils/createEvent';
 
 // Single-image upload with drag/drop, preview, replacement and removal.
@@ -56,7 +57,7 @@ export default function FileUpload({
       >
         {preview ? (
           <div className="ce-preview">
-            <img src={preview} alt="Selected event cover preview" />
+            <EventImage src={preview} alt="Selected event cover preview" fallbackLabel="Event cover" eager/>
             <div className="ce-preview-actions">
               <button type="button" className="ce-btn ce-btn-ghost ce-btn-sm" onClick={() => inputRef.current?.click()}>
                 <ImagePlus size={15} /> Replace image

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, CalendarCheck2 } from 'lucide-react';
+import EventImage from '../common/EventImage';
 import { LoadingState } from '../common/ui';
 import { eventDetailPath, formatShortDate } from '../../utils/eventPaths';
 
@@ -18,6 +19,9 @@ export default function UpcomingEvents({ events, loading, role }) {
         <div className="home-upcoming-list">
           {events.slice(0, 6).map((event) => (
             <Link className="home-upcoming-item" key={event.id} to={eventDetailPath(event.id, role)}>
+              <span className="home-upcoming-thumb">
+                <EventImage src={event.imageUrl} alt={`Cover for ${event.title}`} fallbackLabel={event.eventType || 'Event'}/>
+              </span>
               <span className="home-upcoming-date">
                 <CalendarCheck2 size={17}/>{formatShortDate(event.eventDate)}
               </span>

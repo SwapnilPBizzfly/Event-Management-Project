@@ -108,12 +108,12 @@ Generate a JWT secret with:
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
 
-Only `VITE_API_URL` and the Razorpay key ID (returned by the authenticated `/api/payments/config` endpoint) are exposed to the browser. Database URLs, JWT secrets, payment secrets, webhook secrets, SMTP credentials, and admin seed passwords are never imported by frontend code. See `backend/.env.example` and `frontend/.env.example` for workspace-specific templates.
+Only `VITE_API_URL` and the Razorpay key ID (returned by the authenticated `/api/payments/config` endpoint) are exposed to the browser. Database URLs, JWT secrets, payment secrets, webhook secrets, SMTP credentials, and admin seed passwords are never imported by frontend code. See `backend/.env.example`, `frontend/.env.example`, and `PAYMENT_SETUP.md` for workspace templates and the Razorpay sandbox checklist.
 
 ### Razorpay, webhook and email sandbox setup
 
 1. Use **Test mode** keys in Razorpay and set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` in the project-root `.env`. Restart the API after changing them because the gateway client is cached. Leave all three empty to exercise free orders and the rest of the app without online payments; paid checkout then returns a clear `503` instead of pretending to succeed.
-2. Create an `ACTIVE` ticket category for an event before testing registration. Any monetized event — ticket catalog, `collectMoney`, or `amountPerPerson` — must use `/checkout/:eventId`; the legacy direct-registration route intentionally returns `409` so a paid seat cannot be confirmed without gateway verification. Free ticket categories can be confirmed in the same checkout transaction and issue signed QR tickets.
+2. Events with an `ACTIVE` ticket category must use `/checkout/:eventId`; direct registration returns `409` so a paid online seat cannot be confirmed without gateway verification. Free ticket categories are confirmed in the same checkout transaction. Events with `collectMoney` and a positive `amountPerPerson` but no active ticket categories use direct registration and reserve seats with `paymentStatus: PENDING` and `paymentMethod: AT_VENUE` — the amount is collected by the organizer at the venue, so no gateway verification is implied. Events with no tickets or venue collection register directly for free. All direct registrations issue signed QR tickets.
 3. In the Razorpay dashboard, set the webhook URL to a publicly reachable HTTPS endpoint ending in `/api/payments/webhook` (for local testing, forward port `8080` through a tunnel). Use the exact same webhook secret as `RAZORPAY_WEBHOOK_SECRET` and subscribe to `payment.captured`, `payment.failed`, `order.paid`, `refund.processed` and `refund.failed`. The route consumes the raw request body, verifies the HMAC with a timing-safe comparison, and deduplicates using a digest of the signed body (not the unsigned event-ID header). Unhandled events are marked `IGNORED` so a later retry can still be claimed; failed attempts are retryable.
 4. Run a paid checkout with a Razorpay test card. Confirmation only happens after `/api/payments/verify` validates the checkout signature and the fulfillment transaction re-reads the captured payment, amount, currency and status from Razorpay. Check `/api/payments/orders`, `/api/payments/tickets`, the signed QR/PDF endpoints, organizer ticket verification, and the receipt/tax invoice before calling the flow healthy.
 5. Refund tests depend on `refundApprovalRequired` in platform settings. Participants request a refund; if approval is required, the organizer of that event reviews and processes it from the organizer finance view. Organizer-issued refunds process immediately. The gateway refund is issued server-side and provider webhooks update the final state.
@@ -161,6 +161,12 @@ npm run db:seed:demo-registrations
 The script signs up 10 clearly labelled demo participants (`demo.participant.01@eventora.demo` … `.10`, password `DemoParticipant@2026`), reuses or creates one event titled `DEMO: Eventora Registration Walkthrough`, creates a `DEMOFREE` free ticket category, and completes each checkout through `POST /api/payments/orders`. The application's own fulfillment transaction confirms every order, issues a digital ticket, and produces a persisted `REGISTERED` / `NOT_REQUIRED` registration with a real registration number and order number. The script is idempotent: re-running it reuses confirmed records instead of duplicating them. `DEMO_SEED_COUNT` overrides the default count (maximum 50).
 
 These are **demo records, not real customers or real gateway payments**. No Razorpay credentials are required or fabricated; free ticket orders carry no payment transaction reference because none is collected. The seeded organizer (`ADMIN_EMAIL`) owns the demo event so the values appear in its dashboard and finance endpoints. Remove or relabel these records before presenting the environment as production data.
+
+### Activity history and test data
+
+Organizer activity history is database-backed and automatically excludes rows flagged `isTestData=true`; the API only exposes them when a test run requests `includeTestData=true`. To inspect or remove leftover test/probe activity rows, run `npm run db:cleanup:test-activity` (dry-run by default). Add `-- --apply` to delete, and optionally `-- --include-legacy` to also match precise old orphan markers. The script never deletes non-activity records or rows by a bare event/ticket name.
+
+Seed guards: `ALLOW_TEST_DATA=true` is required to create test/demo records in production (`db:seed:test-events`, `db:seed:demo-registrations`), `ALLOW_DEMO_DATA=true` allows the standard seed's sample events in production, and `ALLOW_TEST_DATA_CLEANUP=true` is required to run the activity cleanup in production.
 
 Migrations in `backend/prisma/migrations` are additive and preserve existing data. Do not run `prisma migrate reset` against a database you want to keep. To create a new development migration, use `npm run prisma:migrate -- --name <name>`.
 
@@ -265,12 +271,23 @@ All endpoints return JSON shaped as `{ success, data?, message? }`.
 | POST | `/api/events` | Organizer | Create event |
 | PUT | `/api/events/:id` | Organizer | Update event |
 | PATCH / DELETE | `/api/events/:id` | Organizer | Cancel event, retaining history |
-| GET | `/api/events/:eventId/registrations` | Organizer | Attendee list |
+| GET | `/api/events/:eventId/registrations` | Organizer | Attendee list for one event |
 | POST | `/api/registrations/:eventId` | Participant | Register with row lock and capacity check |
-| GET | `/api/registrations/my` | Participant | Own registrations |
-| DELETE | `/api/registrations/:registrationId` | Participant | Cancel own registration |
+| GET | `/api/registrations/my` | Participant | Own registrations, with `eventId` and `paymentStatus` filters |
+| GET | `/api/registrations/:registrationId` | Participant | Own registration detail with ticket category and tickets |
+| GET | `/api/registrations/:registrationId/confirmation/pdf` | Participant | Own signed registration confirmation PDF |
+| POST | `/api/registrations` with `eventId` | Participant | Body-based registration alias for the same guarded service |
+| DELETE | `/api/registrations/:registrationId` | Participant | Cancel own registration and release seats |
 | GET | `/api/organizer/dashboard` | Organizer | Dashboard summary |
 | GET | `/api/organizer/events` | Organizer | Filtered organizer event list |
+| GET / POST | `/api/organizer/events/:eventId/tickets` | Organizer | Ticket categories for an owned event |
+| PUT / DELETE | `/api/organizer/tickets/:id` | Organizer | Update or delete an owned ticket category |
+| PATCH | `/api/organizer/tickets/:id/status` | Organizer | Activate or deactivate an owned ticket category |
+| GET | `/api/organizer/events/:eventId/participants` | Organizer | Attendee list for one owned event |
+| GET | `/api/organizer/participants` | Organizer | All owned-event participants with event, status, payment and attendance filters |
+| GET | `/api/organizer/participants/export` | Organizer | Filtered participant CSV export |
+| POST | `/api/organizer/participants/:registrationId/payments/collect` | Organizer | Mark a pending Pay-at-Venue registration as collected |
+| GET | `/api/organizer/payments` | Organizer | Payments across owned events |
 | GET | `/api/organizer/history` | Organizer | Organizer activity history |
 | GET | `/api/organizer/feedback` | Organizer | Organizer feedback |
 | PATCH | `/api/organizer/events/:id/attendance/:registrationId` | Organizer | Update attendance |
@@ -290,9 +307,16 @@ All endpoints return JSON shaped as `{ success, data?, message? }`.
 | PUT | `/api/profile/password` | Authenticated | Change password; earlier password-bound tokens stop working |
 | GET / POST / DELETE | `/api/profile/photo` | Authenticated | Read, upload, or remove a profile photo (2 MB PNG/JPEG/WebP, content sniffed) |
 | GET / PUT | `/api/settings/preferences` | Authenticated | Theme and notification preferences |
-| GET / POST | `/api/tickets/events/:eventId`, `/api/tickets/organizer/events/:eventId` | Public / Organizer | Ticket catalog browsing and management |
+| GET | `/api/tickets/events/:eventId` | Public | Published ticket categories with live availability and effective pricing |
+| GET / POST | `/api/tickets/organizer/events/:eventId` | Organizer | Ticket catalog management |
+| PUT / DELETE | `/api/tickets/:id` | Organizer | Ticket category update/delete alias |
+| PATCH | `/api/tickets/:id/status` | Organizer | Ticket status alias |
+| GET | `/api/participant/events`, `/api/participant/events/:id`, `/api/participant/events/:eventId/tickets` | Participant | Published event browse/detail/ticket aliases |
+| GET / POST | `/api/participant/registrations` | Participant | Own registrations and body-based registration alias |
+| GET / POST | `/api/participant/registrations/:registrationId`, `/api/participant/registrations/:registrationId/cancel` | Participant | Own registration detail/cancel aliases |
+| GET | `/api/participant/payments` | Participant | Own orders alias |
 | GET | `/api/payments/config` | Authenticated | Gateway availability and public Razorpay key ID |
-| POST | `/api/payments/orders` | Participant | Price server-side, hold seats, create a gateway order or confirm a free order |
+| POST | `/api/payments/orders`, `/api/payments/create-order` | Participant | Price server-side, hold seats, create a gateway order or confirm a free order |
 | GET | `/api/payments/orders`, `/api/payments/orders/:orderId` | Participant | Own orders and authoritative order detail |
 | POST | `/api/payments/verify` | Participant | Verify checkout HMAC, re-read the captured payment, then fulfill |
 | POST | `/api/payments/:orderId/failure`, `/api/payments/:orderId/cancel` | Participant | Own-order failure/cancellation with seat release |
@@ -304,7 +328,7 @@ All endpoints return JSON shaped as `{ success, data?, message? }`.
 | POST | `/api/payments/tickets/verify` | Organizer | Check in a signed QR ticket owned by the organizer |
 | POST | `/api/payments/webhook` | Public, HMAC-signed | Razorpay webhook with signature verification and idempotency |
 
-Public event details include approved, published, and completed events, including past events. Cancelled and unpublished events stay private to their organizer. All list endpoints that can grow return a named list (`events`, `registrations`, `activities`, or `notifications`) plus `pagination`, with bounded `page`/`limit` values. Validation failures return `{ success: false, errors: [{ path, message }] }`, which the frontend maps to individual fields.
+The `/api/organizer/*` and `/api/participant/*` resource paths above are thin aliases over the same controllers and services as the legacy routes; validation, ownership, pricing, and inventory rules have one implementation. Public event details include approved, published, and completed events, including past events. Cancelled and unpublished events stay private to their organizer. All list endpoints that can grow return a named list (`events`, `registrations`, `activities`, or `notifications`) plus `pagination`, with bounded `page`/`limit` values. Validation failures return `{ success: false, errors: [{ path, message }] }`, which the frontend maps to individual fields.
 
 The platform has exactly two roles: `ORGANIZER` and `PARTICIPANT`. Organizer signup creates an active `ORGANIZER` account that can publish events immediately; there is no separate platform administrator, approval console, or `/admin/*` route. Participant and organizer authorization are enforced at every state-changing API boundary.
 
@@ -316,7 +340,7 @@ Checkout also runs under the event row lock. Capacity counts seats, not rows: on
 
 Notifications respect user preferences and suppress identical event/registration-linked messages created within a five-minute window. Notification delivery is isolated from the primary transaction so a notification failure cannot roll back a successful registration or payment. The 24-hour reminder job runs at startup and every minute, checks each user/event/type once, and catches events missed during a short restart; long outages past the reminder window are not replayed. New JWTs include a password fingerprint so changing a password invalidates previously issued tokens. Confirmation email is durable in `email_outbox`; its optional SMTP worker claims rows with `FOR UPDATE SKIP LOCKED`, so multiple workers do not send the same message twice.
 
-The optional `users.photoUrl` column is additive and server-written; upload filenames are derived from the authenticated user id and file content is checked against the declared image type. Two database-level objects are represented in checked-in migration SQL but not expressed in `schema.prisma`: the `events_capacity_check` constraint and the partial unique index used for reminder deduplication. `prisma migrate deploy` applies all eleven checked-in migrations on a fresh database and is non-destructive on an existing one; avoid regenerating migrations with `prisma migrate dev` against a drifted schema unless you review the generated SQL. Migration SQL must be UTF-8 without a BOM because PostgreSQL rejects a leading byte-order mark.
+The optional `users.photoUrl` column is additive and server-written; upload filenames are derived from the authenticated user id and file content is checked against the declared image type. Two database-level objects are represented in checked-in migration SQL but not expressed in `schema.prisma`: the `events_capacity_check` constraint and the partial unique index used for reminder deduplication. The ticket compatibility migration adds a case-insensitive `(event_id, lower(name))` unique index and a read-only `ticket_types` view over canonical `ticket_categories`; it preserves existing ticket rows. `prisma migrate deploy` applies all checked-in migrations on a fresh database and is non-destructive on an existing one; avoid regenerating migrations with `prisma migrate dev` against a drifted schema unless you review the generated SQL. Migration SQL must be UTF-8 without a BOM because PostgreSQL rejects a leading byte-order mark.
 
 ## Tests
 
@@ -326,7 +350,7 @@ With PostgreSQL running and migrations applied:
 npm test
 ```
 
-Root tests run both workspaces; `npm test` from `backend/` or `frontend/` runs only that workspace. The current suite has 86 passing tests across 14 files. It exercises authentication, role authorization, token invalidation after password changes, strict boolean/UUID/pagination validation, country-aware mobile numbers, participant input defaults, shared form validators and accessible controls, real-data dashboard analytics, event capacity edits, duplicate registration, cancellation ownership and seat release, reactivation, date/availability filtering, notifications, preferences, post-event feedback, and two simultaneous requests for the final seat. Payment coverage includes signed QR tamper rejection, signature failure, free checkout with one ticket per seat and idempotent replay, ownership checks, legacy paid-event gating, currency/refund rejection, signed webhook replay/retry, and a concurrent refund approval race. Integration tests create and clean up uniquely named records in the configured database; provider calls are stubbed only in those tests, never in application code.
+Root tests run both workspaces; `npm test` from `backend/` or `frontend/` runs only that workspace. The current suite has 230 passing tests across 39 files. It exercises authentication, role authorization, token invalidation after password changes, strict boolean/UUID/pagination validation, country-aware mobile numbers, participant input defaults, shared form validators and accessible controls, real-data dashboard analytics, event capacity edits, duplicate registration, cancellation ownership and seat release, reactivation, date/availability filtering, notifications, preferences, post-event feedback, and two simultaneous requests for the final seat. Ticket coverage includes 12-field create/edit validation, early-bird/group percentages, free/paid categories, activation, availability, sold-seat guards, and organizer ownership. Workflow coverage checks the requested organizer/participant aliases, registration filters/details/confirmation PDF, CSV export, and Pay-at-Venue collection conflicts. Payment coverage includes signed QR tamper rejection, signature failure, free checkout with one ticket per seat and idempotent replay, ownership checks, legacy paid-event gating, currency/refund rejection, signed webhook replay/retry, and a concurrent refund approval race. Integration tests create and clean up uniquely named records in the configured database; provider calls are stubbed only in those tests, never in application code.
 
 The production build succeeds with route-level code splitting (dashboards, forms, settings, notifications, checkout and tickets load as separate chunks). Prisma validation, client generation and migration deployment were re-run after the ticketing migration; `npm audit` previously reported 0 vulnerabilities. Earlier headless sweeps covered public, participant and organizer layouts across 320–1920 px with no console errors, warnings, exceptions, rate-limit responses, or horizontal overflow; mobile layouts use a compact navbar with a slide-out menu and single-column cards/tables. Vitest uses the thread pool to avoid intermittent worker-fork crashes on Windows/OneDrive. The newly added payment pages compile in the production bundle; a live browser and Razorpay sandbox sweep still requires keys and a public webhook endpoint.
 

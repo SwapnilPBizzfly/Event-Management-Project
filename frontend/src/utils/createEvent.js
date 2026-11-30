@@ -62,6 +62,7 @@ export function createEmptyEventForm() {
     description: '',
     category: '',
     image: null,
+    imageUrl: null,
     removeImage: false,
     capacity: '',
     startDate: '',

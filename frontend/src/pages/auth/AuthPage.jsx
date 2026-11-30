@@ -17,6 +17,9 @@ export default function AuthPage({ mode }) {
   const [errors, setErrors] = useState({});
   const location = useLocation();
   const [msg, setMsg] = useState(() => location.state?.notice || '');
+  const returnTo = typeof location.state?.from === 'string' && location.state.from.startsWith('/')
+    ? location.state.from
+    : '';
   const [busy, setBusy] = useState(false);
   const [challenge, setChallenge] = useState(null);
   const [code, setCode] = useState('');
@@ -48,7 +51,7 @@ export default function AuthPage({ mode }) {
           return;
         }
         notify('Welcome back, ' + result.name.split(' ')[0] + '!');
-        go(isOrganizerRole(result.role) ? '/organizer/dashboard' : '/participant/dashboard');
+        go(returnTo || (isOrganizerRole(result.role) ? '/organizer/dashboard' : '/participant/dashboard'));
       } else if (isOrganizer) {
         await registerOrganizer({ name: form.name, email: form.email, password: form.password });
         notify('Organizer account created. You can sign in now.');
@@ -74,7 +77,7 @@ export default function AuthPage({ mode }) {
     try {
       const user = await verifyTwoFactor(challenge.token, candidate);
       notify('Welcome back, ' + user.name.split(' ')[0] + '!');
-      go(isOrganizerRole(user.role) ? '/organizer/dashboard' : '/participant/dashboard');
+      go(returnTo || (isOrganizerRole(user.role) ? '/organizer/dashboard' : '/participant/dashboard'));
     } catch (error) {
       setMsg(messageOf(error));
     } finally {

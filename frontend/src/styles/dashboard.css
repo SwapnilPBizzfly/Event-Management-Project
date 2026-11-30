@@ -53,7 +53,7 @@
 .nav-links{flex:0 0 auto;gap:8px}
 .nav-links-authenticated{justify-content:flex-end}
 .icon-button{width:40px;height:40px;border-radius:10px;transition:background .16s ease,color .16s ease,transform .16s ease}
-.icon-button:focus-visible,.profile-menu-trigger:focus-visible,.mobile-search-toggle:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+.icon-button:focus-visible,.profile-menu-trigger:focus-visible,.mobile-search-toggle:focus-visible,.dashboard-drawer-toggle:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
 .icon-button:hover{transform:translateY(-1px)}
 .profile-menu-trigger{gap:10px;padding:5px 9px;border-radius:10px;transition:background .16s ease,border-color .16s ease}
 .profile-trigger-copy{max-width:150px;gap:3px}
@@ -66,17 +66,8 @@
 @media(max-width:760px){.nav{height:68px;padding-inline:16px;gap:8px}.nav .brand{font-size:20px;gap:6px}.nav .brand-mark{width:31px;height:31px;flex-basis:31px}.nav-links-authenticated{position:static;display:flex;align-items:center;gap:2px;margin-left:auto;padding:0;background:transparent;box-shadow:none}.nav-links-authenticated .profile-trigger-copy{display:none}.nav-links-authenticated .profile-menu-trigger{gap:3px;padding:3px}.nav-links-authenticated .profile-menu-trigger>svg{width:13px;height:13px}.nav-links-authenticated .notification-popover{position:fixed;top:74px;left:auto;right:12px}.mobile-search-toggle{display:grid;width:36px;height:36px;flex:0 0 36px}.top-search-wrap{display:none}.nav.search-mobile-open .top-search-wrap{position:fixed;top:74px;left:12px;right:12px;display:block;width:auto;max-width:none;margin:0;z-index:70}.nav.search-mobile-open .top-search{height:46px;background:var(--paper);box-shadow:0 10px 35px var(--shadow-md)}.nav.search-mobile-open .top-search kbd{display:none}.nav.search-mobile-open .global-search-popover{position:static;width:100%;min-width:0;margin-top:7px}.nav.search-mobile-open .search-dismiss{inset:68px 0 0;z-index:-1}.nav-links{gap:8px}.profile-popover{left:auto;right:0}}
 @media(max-width:400px){.nav{padding-inline:11px;gap:4px}.nav .brand{font-size:18px;gap:5px}.nav .brand-mark{width:29px;height:29px;flex-basis:29px}.mobile-search-toggle{width:32px;height:34px;flex-basis:32px}.nav-links-authenticated{gap:0}.nav-links-authenticated .icon-button{width:34px;height:36px}.nav-links-authenticated .profile-menu-trigger>svg{display:none}}
 
-/* Keep the authenticated top bar compact. The text links move into the
-   toggle menu on small screens; only the account/action icons stay visible. */
+/* The mobile hamburger opens the shared sidebar drawer; the authenticated
+   top bar keeps search and account utilities visible at every breakpoint. */
 @media(max-width:760px){
   .nav-links-authenticated > a{display:none}
-  .nav-links-authenticated.open{
-    position:absolute;left:0;right:0;top:68px;z-index:55;
-    display:flex;flex-direction:column;align-items:stretch;gap:6px;
-    margin:0;padding:14px 16px;background:var(--paper);
-    box-shadow:var(--shadow-lg)
-  }
-  .nav-links-authenticated.open > a{display:block;padding:4px 0}
-  .nav-links-authenticated.open .topbar-action-wrap,
-  .nav-links-authenticated.open .theme-toggle{align-self:flex-start}
 }

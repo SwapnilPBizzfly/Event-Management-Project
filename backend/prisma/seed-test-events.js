@@ -14,6 +14,11 @@ const samples = [
 ];
 
 async function main() {
+  if (process.env.NODE_ENV === 'production'
+    && String(process.env.ALLOW_TEST_DATA || '').toLowerCase() !== 'true') {
+    console.log('Test-event seed skipped: set ALLOW_TEST_DATA=true to create test records in production.');
+    return;
+  }
   const organizerEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   if (!organizerEmail) throw new Error('Set ADMIN_EMAIL in .env to associate test events with the organizer.');
   const organizer = await prisma.user.findUnique({ where: { email: organizerEmail }, select: { id: true } });

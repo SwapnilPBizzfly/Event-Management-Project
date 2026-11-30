@@ -34,10 +34,15 @@ export async function safeDownload(request, filename, onError) {
 export const paymentService = {
   gatewayConfig: () => data(api.get('/payments/config')),
   tickets: (eventId) => data(api.get(`/tickets/events/${eventId}`)),
+  ticket: (ticketId) => data(api.get(`/tickets/${ticketId}`)),
   organizerTickets: (eventId) => data(api.get(`/tickets/organizer/events/${eventId}`)),
   createTicket: (eventId, input) => data(api.post(`/tickets/organizer/events/${eventId}`, input)),
+  createTicketForEvent: (input) => data(api.post('/tickets', input)),
   updateTicket: (eventId, ticketId, input) => data(api.put(`/tickets/organizer/events/${eventId}/${ticketId}`, input)),
+  updateTicketById: (ticketId, input) => data(api.put(`/tickets/${ticketId}`, input)),
   deleteTicket: (eventId, ticketId) => data(api.delete(`/tickets/organizer/events/${eventId}/${ticketId}`)),
+  deleteTicketById: (ticketId) => data(api.delete(`/tickets/${ticketId}`)),
+  setTicketStatus: (ticketId, status) => data(api.patch(`/tickets/${ticketId}/status`, { status })),
   createOrder: (input) => data(api.post('/payments/orders', input)),
   verify: (input) => data(api.post('/payments/verify', input)),
   failure: (orderId, input) => data(api.post(`/payments/${orderId}/failure`, input)),
@@ -56,7 +61,13 @@ export const paymentService = {
   rejectRefund: (id) => data(api.post(`/payments/refunds/${id}/reject`)),
   organizerAnalytics: () => data(api.get('/payments/organizer/analytics')),
   organizerOrders: (params = {}) => data(api.get('/payments/organizer/orders', { params })),
+  organizerOrder: (orderId) => data(api.get(`/payments/organizer/orders/${orderId}`)),
   organizerPayments: (params = {}) => data(api.get('/payments/organizer/payments', { params })),
+  organizerRefunds: (params = {}) => data(api.get('/payments/organizer/refunds', { params })),
+  organizerExportBlob: async (params = {}) => {
+    const response = await api.get('/payments/organizer/export', { params, responseType: 'blob' });
+    return URL.createObjectURL(new Blob([response.data], { type: response.headers['content-type'] || 'text/csv' }));
+  },
 };
 
 // Browser-safe Razorpay checkout loader. Card data is entered inside the

@@ -8,6 +8,7 @@ const notificationService = require('./notificationService');
 const { httpError } = require('../utils/httpError');
 const { notifySafely } = require('../utils/notify');
 const { isOrganizer } = require('../utils/roles');
+const { assetUrl } = require('../utils/assetUrl');
 
 const PLATFORM_LABELS = {
   ZOOM: 'Zoom',
@@ -149,7 +150,7 @@ async function update(id, value, image, organizer) {
 const asDate = (value) => (value ? new Date(value).toISOString().slice(0, 10) : '');
 const asTime = (value) => (value ? new Date(value).toISOString().slice(11, 16) : '');
 
-function toForm(event) {
+function toForm(event, req) {
   const venue = event.eventVenue || {};
   const ticket = event.eventTicket || {};
   const settings = event.registrationSettings || {};
@@ -188,15 +189,18 @@ function toForm(event) {
     sendRegistrationConfirmationEmail: settings.sendRegistrationConfirmationEmail ?? true,
     acceptTermsAndConditions: settings.acceptTermsAndConditions ?? event.termsAccepted,
     visibility: event.visibility || 'PUBLIC',
-    imageUrl: event.imageFile ? `/api/organizer/events/${event.id}/image` : null,
+    // Use the public static URL: an <img> cannot attach the organizer's bearer
+    // token, so the authenticated organizer endpoint is not usable here.
+    imageUrl: assetUrl(req, event.imageFile ? `${eventImageService.STATIC_PREFIX}/${event.imageFile}` : null),
+    hasImage: Boolean(event.imageFile),
   };
 }
 
-async function get(id, organizer) {
+async function get(id, organizer, req) {
   assertOrganizer(organizer);
   const event = await eventFormRepository.findOwnedDetail(id, organizer.id);
   if (!event) throw httpError(404, 'Event not found');
-  return toForm(event);
+  return toForm(event, req);
 }
 
 async function image(id, organizer) {
@@ -218,12 +222,9 @@ async function publicImage(id) {
 
 async function remove(id, organizer) {
   assertOrganizer(organizer);
-  const current = await eventFormRepository.findImageName(id, organizer.id);
-  const result = await eventService.remove(id, organizer);
-  // An event with registration history is cancelled rather than deleted; its
-  // cover art stays available for historical views in that case.
-  if (result?.deleted && current?.imageFile) await eventImageService.remove(current.imageFile);
-  return result;
+  // eventService.remove owns cover cleanup for both hard deletes and
+  // cancellations, so this path never leaves an orphaned static asset.
+  return eventService.remove(id, organizer);
 }
 
 module.exports = { create, update, get, image, publicImage, remove, pieces, toForm };

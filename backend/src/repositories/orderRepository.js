@@ -97,20 +97,30 @@ function listForParticipant(participantId, filters = {}) {
 
 function listForOrganizer(organizerId, filters = {}) {
   const where = { event: { organizerId } };
-  if (filters.status && filters.status !== 'ALL') where.status = filters.status;
+  const status = normalizeStatus(filters.status);
+  if (status) where.status = Array.isArray(status) ? { in: status } : status;
   if (filters.eventId) where.eventId = filters.eventId;
-  if (filters.q) {
+  const q = String(filters.q || filters.search || '').trim();
+  if (q) {
     where.OR = [
-      { orderNumber: { contains: filters.q, mode: 'insensitive' } },
-      { participant: { name: { contains: filters.q, mode: 'insensitive' } } },
-      { participant: { email: { contains: filters.q, mode: 'insensitive' } } },
-      { event: { title: { contains: filters.q, mode: 'insensitive' } } },
+      { orderNumber: { contains: q, mode: 'insensitive' } },
+      { participant: { name: { contains: q, mode: 'insensitive' } } },
+      { participant: { email: { contains: q, mode: 'insensitive' } } },
+      { event: { title: { contains: q, mode: 'insensitive' } } },
+      { payments: { some: { gatewayPaymentId: { contains: q, mode: 'insensitive' } } } },
     ];
+  }
+  if (filters.from || filters.to) {
+    where.createdAt = {};
+    if (filters.from) where.createdAt.gte = new Date(filters.from);
+    if (filters.to) where.createdAt.lte = new Date(filters.to);
   }
   const take = Math.min(Math.max(Number(filters.limit) || 10, 1), 100);
   const skip = (Math.max(Number(filters.page) || 1, 1) - 1) * take;
+  const sort = String(filters.sort || 'newest').toLowerCase();
+  const orderBy = sort === 'oldest' ? { createdAt: 'asc' } : { createdAt: 'desc' };
   return prisma.$transaction([
-    prisma.order.findMany({ where, include: orderInclude, orderBy: { createdAt: 'desc' }, skip, take }),
+    prisma.order.findMany({ where, include: orderInclude, orderBy, skip, take }),
     prisma.order.count({ where }),
   ]);
 }

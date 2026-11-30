@@ -38,7 +38,7 @@ async function makeEvent(title) {
 async function makeTicket(event, name, code, price = 100) {
   const created = await request(app).post(`/api/tickets/organizer/events/${event.id}`)
     .set('Authorization', `Bearer ${organizerToken}`)
-    .send({ name, code, kind: price > 0 ? 'STANDARD' : 'FREE', price, status: 'ACTIVE' });
+    .send({ name, code, kind: price > 0 ? 'STANDARD' : 'FREE', price, quantity: 100, status: 'ACTIVE' });
   expect(created.status).toBe(201);
   return created.body.data.ticket;
 }
@@ -131,7 +131,7 @@ describe('ticket checkout and trusted confirmation', () => {
     const event = await makeEvent('Free ticket checkout scenario');
     const created = await request(app).post(`/api/tickets/organizer/events/${event.id}`)
       .set('Authorization', `Bearer ${organizerToken}`)
-      .send({ name: 'Free entry', code: `FREE${suffix.slice(0, 5).toUpperCase()}`, kind: 'FREE', price: 0, status: 'ACTIVE' });
+      .send({ name: 'Free entry', code: `FREE${suffix.slice(0, 5).toUpperCase()}`, kind: 'FREE', price: 0, quantity: 100, status: 'ACTIVE' });
     expect(created.status).toBe(201);
 
     const direct = await request(app).post(`/api/registrations/${event.id}`).set('Authorization', `Bearer ${token}`);
@@ -171,7 +171,7 @@ describe('ticket checkout and trusted confirmation', () => {
     const event = await makeEvent('Paid ticket gating scenario');
     const created = await request(app).post(`/api/tickets/organizer/events/${event.id}`)
       .set('Authorization', `Bearer ${organizerToken}`)
-      .send({ name: 'Paid entry', code: `PAID${suffix.slice(0, 5).toUpperCase()}`, kind: 'STANDARD', price: 250 });
+      .send({ name: 'Paid entry', code: `PAID${suffix.slice(0, 5).toUpperCase()}`, kind: 'STANDARD', price: 250, quantity: 100 });
     expect(created.status).toBe(201);
 
     // Simulate only the local pending state. No payment provider call is made:
@@ -223,7 +223,7 @@ describe('ticket checkout and trusted confirmation', () => {
     const event = await makeEvent('Payment ownership scenario');
     const created = await request(app).post(`/api/tickets/organizer/events/${event.id}`)
       .set('Authorization', `Bearer ${organizerToken}`)
-      .send({ name: 'Ownership ticket', code: `OWN${suffix.slice(0, 4).toUpperCase()}`, kind: 'STANDARD', price: 100 });
+      .send({ name: 'Ownership ticket', code: `OWN${suffix.slice(0, 4).toUpperCase()}`, kind: 'STANDARD', price: 100, quantity: 100 });
     expect(created.status).toBe(201);
 
     const order = await prisma.order.create({ data: {
@@ -348,17 +348,24 @@ describe('webhook resilience and provider guards', () => {
     expect(await prisma.digitalTicket.count({ where: { registration: { orderId: order.id } } })).toBe(0);
   });
 
-  it('blocks legacy direct registration for monetized events without ticket categories', async () => {
-    const event = await makeEvent('Legacy paid event scenario');
+  it('reserves pay-at-venue registrations when no online ticket categories exist', async () => {
+    const event = await makeEvent('Pay at venue scenario');
     await prisma.event.update({
       where: { id: event.id },
       data: { collectMoney: true, amountPerPerson: 500 },
     });
     const direct = await request(app).post(`/api/registrations/${event.id}`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ firstName: 'Legacy', lastName: 'Tester', email: participant.email, mobile: '9876543210' });
-    expect(direct.status).toBe(409);
-    expect(await prisma.registration.count({ where: { eventId: event.id, participantId: participant.id } })).toBe(0);
+      .send({ firstName: 'Venue', lastName: 'Tester', email: participant.email, mobile: '9876543210', quantity: 2 });
+    expect(direct.status).toBe(201);
+    expect(direct.body.data.registration).toMatchObject({
+      status: 'REGISTERED',
+      paymentStatus: 'PENDING',
+      paymentMethod: 'AT_VENUE',
+      quantity: 2,
+    });
+    expect(Number(direct.body.data.registration.totalAmount)).toBe(1000);
+    expect(await prisma.registration.count({ where: { eventId: event.id, participantId: participant.id } })).toBe(1);
   });
 
   it('ignores a late failure callback for an already PAID order', async () => {

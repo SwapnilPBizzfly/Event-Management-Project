@@ -14,6 +14,7 @@ const participantRoutes = require('./routes/participantRoutes');
 const ticketRoutes = require('./routes/ticketRoutes');
 const paymentRoutes = require('./routes/paymentRoutes');
 const webhookRoutes = require('./routes/webhookRoutes');
+const eventImageService = require('./services/eventImageService');
 const { errorHandler } = require('./middleware/errorMiddleware');
 
 const app = express();
@@ -25,6 +26,21 @@ const allowedOrigins = [...new Set([
 
 app.use(helmet());
 app.use(cors({ origin: allowedOrigins }));
+
+// Generated cover names are opaque UUIDs, so this mount cannot be enumerated.
+// It is read-only, has no directory listing, and is safe for public event art.
+// CORP is relaxed only for these public assets; the SPA loads them cross-origin.
+app.use(eventImageService.STATIC_PREFIX, express.static(eventImageService.UPLOAD_DIR, {
+  dotfiles: 'deny',
+  index: false,
+  fallthrough: true,
+  immutable: true,
+  maxAge: '1y',
+  setHeaders(res) {
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  },
+}));
 
 // Broad protection for every state-changing API request. Individual routes
 // with tighter requirements add their own limiter on top of this one.

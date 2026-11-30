@@ -6,8 +6,10 @@ export default defineConfig({
   test: {
     environment: 'node',
     // Worker forks crash intermittently on Windows/OneDrive; threads are
-    // stable here and keep the full suite green without special CLI flags.
+    // stable here. Bound the count so integration files do not contend for
+    // the same Postgres test database.
     pool: 'threads',
+    maxWorkers: 4,
     globals: true,
     testTimeout: 15000,
     hookTimeout: 30000,

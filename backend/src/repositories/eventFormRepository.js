@@ -3,6 +3,7 @@
 const { prisma } = require('../config/prisma');
 const { lockEvent } = require('./eventRepository');
 const { countActive } = require('./registrationRepository');
+const activityLogRepository = require('./activityLogRepository');
 
 const detailInclude = {
   eventVenue: true,
@@ -23,15 +24,30 @@ function createWithDetails(data, organizerId) {
     await tx.eventVenue.create({ data: { ...data.venue, eventId: event.id } });
     await tx.eventTicket.create({ data: { ...data.ticket, eventId: event.id } });
     await tx.eventRegistrationSettings.create({ data: { ...data.settings, eventId: event.id } });
-    await tx.activityLog.create({
-      data: {
+    await activityLogRepository.create({
+      adminId: organizerId,
+      actorId: organizerId,
+      actorRole: 'ORGANIZER',
+      eventId: event.id,
+      action: 'EVENT_CREATED',
+      activityType: 'EVENT_CREATED',
+      description: `Created event ${event.title}.`,
+      entityType: 'EVENT',
+      entityId: event.id,
+    }, tx);
+    if (event.status === 'PUBLISHED') {
+      await activityLogRepository.create({
         adminId: organizerId,
-        action: 'EVENT_CREATED',
-        description: `Created event ${event.title}.`,
+        actorId: organizerId,
+        actorRole: 'ORGANIZER',
+        eventId: event.id,
+        action: 'EVENT_PUBLISHED',
+        activityType: 'EVENT_PUBLISHED',
+        description: `Published event ${event.title}.`,
         entityType: 'EVENT',
         entityId: event.id,
-      },
-    });
+      }, tx);
+    }
     return tx.event.findUniqueOrThrow({ where: { id: event.id }, include: detailInclude });
   });
 }
@@ -70,15 +86,17 @@ function updateWithDetails(id, organizerId, data) {
       create: { ...data.settings, eventId: owned.id },
       update: data.settings,
     });
-    await tx.activityLog.create({
-      data: {
-        adminId: organizerId,
-        action: 'EVENT_EDITED',
-        description: `Updated event ${event.title}.`,
-        entityType: 'EVENT',
-        entityId: event.id,
-      },
-    });
+    await activityLogRepository.create({
+      adminId: organizerId,
+      actorId: organizerId,
+      actorRole: 'ORGANIZER',
+      eventId: event.id,
+      action: 'EVENT_UPDATED',
+      activityType: 'EVENT_UPDATED',
+      description: `Updated event ${event.title}.`,
+      entityType: 'EVENT',
+      entityId: event.id,
+    }, tx);
     const updated = await tx.event.findUniqueOrThrow({ where: { id: event.id }, include: detailInclude });
     return { locked: true, event: updated };
   });
@@ -93,7 +111,7 @@ function findImageName(id, organizerId) {
 
 function findPublicImage(id) {
   return prisma.event.findFirst({
-    where: { id, status: { in: ['APPROVED', 'PUBLISHED', 'COMPLETED'] } },
+    where: { id, status: { in: ['APPROVED', 'PUBLISHED', 'COMPLETED', 'CANCELLED'] } },
     select: { imageFile: true, imageMimeType: true },
   });
 }
