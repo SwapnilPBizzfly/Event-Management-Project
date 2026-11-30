@@ -59,18 +59,22 @@ function validate(form, tickets, editingId) {
     errors.ticketName = 'A ticket category with this name already exists for the event.';
   }
 
-  const price = asNumber(form.ticketPrice) ?? 0;
-  if (!Number.isFinite(price) || price < 0) errors.ticketPrice = 'Enter a valid non-negative price.';
-  if (form.ticketType === 'FREE' && price !== 0) errors.ticketPrice = 'A free ticket must have a zero price.';
-  if (form.ticketType === 'PAID' && price <= 0) errors.ticketPrice = 'A paid ticket needs a positive price.';
+  const priceRaw = form.ticketPrice;
+  const price = asNumber(priceRaw);
+  if (priceRaw === '' || price == null || !Number.isFinite(price)) errors.ticketPrice = 'Enter a valid ticket price.';
+  else if (price < 0) errors.ticketPrice = 'Ticket price cannot be negative.';
+  else if (form.ticketType === 'FREE' && price !== 0) errors.ticketPrice = 'Free tickets must be zero.';
+  else if (form.ticketType === 'PAID' && price <= 0) errors.ticketPrice = 'A paid ticket must have a positive price.';
 
   const quantity = asNumber(form.totalQuantity);
   if (quantity == null || !Number.isInteger(quantity) || quantity <= 0) errors.totalQuantity = 'Total quantity must be greater than zero.';
 
   const max = asNumber(form.maxPerParticipant);
   if (max == null || !Number.isInteger(max) || max < 1) errors.maxPerParticipant = 'Enter at least 1 ticket per participant.';
-  else if (quantity != null && Number.isInteger(quantity) && max > quantity) errors.maxPerParticipant = 'Cannot exceed the total quantity.';
+  else if (quantity != null && Number.isInteger(quantity) && max > quantity) errors.maxPerParticipant = 'Maximum tickets per participant cannot exceed the total quantity.';
 
+  if (!form.salesStartDate) errors.salesStartDate = 'Sales start date is required.';
+  if (!form.salesEndDate) errors.salesEndDate = 'Sales end date is required.';
   if (form.salesStartDate && form.salesEndDate && new Date(form.salesStartDate) >= new Date(form.salesEndDate)) {
     errors.salesEndDate = 'Sales end date must be after the sales start date.';
   }
@@ -183,6 +187,8 @@ export default function OrganizerTickets() {
 
   function openEditor(ticket) {
     setFormErrors({});
+    const defaultStart = new Date();
+    const defaultEnd = new Date(Date.now() + 7 * 86400000);
     setForm(ticket ? {
       ticketName: ticket.ticketName || ticket.name || '',
       ticketDescription: ticket.description || '',
@@ -190,8 +196,8 @@ export default function OrganizerTickets() {
       ticketPrice: String(ticket.price ?? 0),
       totalQuantity: ticket.quantity == null ? '' : String(ticket.quantity),
       maxPerParticipant: String(ticket.maxPerParticipant ?? ticket.maxPerOrder ?? 10),
-      salesStartDate: asLocal(ticket.salesStartDate || ticket.salesStartAt),
-      salesEndDate: asLocal(ticket.salesEndDate || ticket.salesEndAt),
+      salesStartDate: asLocal(ticket.salesStartDate || ticket.salesStartAt) || asLocal(defaultStart.toISOString()),
+      salesEndDate: asLocal(ticket.salesEndDate || ticket.salesEndAt) || asLocal(defaultEnd.toISOString()),
       earlyBirdDiscount: ticket.earlyBirdDiscount == null
         ? percentFromPrice(ticket.price, ticket.earlyBirdPrice) : String(ticket.earlyBirdDiscount),
       earlyBirdEndDate: asLocal(ticket.earlyBirdEndDate || ticket.earlyBirdEndsAt),
@@ -199,7 +205,7 @@ export default function OrganizerTickets() {
         ? percentFromPrice(ticket.price, ticket.groupPrice) : String(ticket.groupDiscount),
       groupMinTickets: ticket.groupMinQuantity == null ? '2' : String(ticket.groupMinQuantity),
       status: ticket.status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE',
-    } : { ...blank });
+    } : { ...blank, salesStartDate: asLocal(defaultStart.toISOString()), salesEndDate: asLocal(defaultEnd.toISOString()) });
     setDialog({ mode: ticket ? 'edit' : 'create', id: ticket?.id });
   }
 
@@ -371,18 +377,30 @@ export default function OrganizerTickets() {
           <FormField label="Ticket Type" required>
             <select disabled={busy} value={form.ticketType} onChange={(event) => {
               const type = event.target.value;
-              setForm((current) => ({ ...current, ticketType: type, ticketPrice: type === 'FREE' ? '0' : current.ticketPrice === '0' ? '' : current.ticketPrice }));
+              setForm((current) => ({
+                ...current,
+                ticketType: type,
+                ticketPrice: type === 'FREE' ? '0' : current.ticketPrice === '0' ? '' : current.ticketPrice,
+                earlyBirdDiscount: type === 'FREE' ? '' : current.earlyBirdDiscount,
+                groupDiscount: type === 'FREE' ? '' : current.groupDiscount,
+              }));
+              setFormErrors((current) => {
+                const next = { ...current };
+                delete next.ticketPrice;
+                if (type === 'FREE') { delete next.earlyBirdDiscount; delete next.groupDiscount; delete next.earlyBirdEndDate; delete next.groupMinTickets; }
+                return next;
+              });
             }}>
               <option value="FREE">Free</option><option value="PAID">Paid</option>
             </select>
           </FormField>
         </div>
-        <FormField label="Ticket Description" error={formErrors.ticketDescription} hint="Shown to participants during checkout.">
-          <textarea maxLength="1000" rows="2" disabled={busy} value={form.ticketDescription} onChange={(event) => setField('ticketDescription', event.target.value)}/>
+        <FormField label="Ticket Description" required error={formErrors.ticketDescription} hint="Shown to participants during checkout.">
+          <textarea required maxLength="1000" rows="3" disabled={busy} value={form.ticketDescription} onChange={(event) => setField('ticketDescription', event.target.value)} placeholder="Describe what this ticket includes"/>
         </FormField>
         <div className="form-row">
-          <FormField label="Ticket Price" required error={formErrors.ticketPrice} hint="Free tickets must be zero.">
-            <input type="number" min="0" step="0.01" disabled={busy || form.ticketType === 'FREE'} value={form.ticketPrice} onChange={(event) => setField('ticketPrice', event.target.value)}/>
+          <FormField label="Ticket Price" required error={formErrors.ticketPrice} hint={form.ticketType === 'FREE' ? 'Free tickets must be zero.' : 'Paid tickets must have a positive price in INR.'}>
+            <div className="ticket-price-input"><span className="ticket-currency" aria-hidden="true">₹</span><input type="number" min={form.ticketType === 'PAID' ? '0.01' : '0'} step="0.01" disabled={busy || form.ticketType === 'FREE'} readOnly={form.ticketType === 'FREE'} value={form.ticketPrice} onChange={(event) => setField('ticketPrice', event.target.value)} placeholder={form.ticketType === 'PAID' ? '0.00' : '0'}/></div>
           </FormField>
           <FormField label="Total Quantity" required error={formErrors.totalQuantity}>
             <input type="number" min="1" step="1" disabled={busy} value={form.totalQuantity} onChange={(event) => setField('totalQuantity', event.target.value)} placeholder="Number of tickets available"/>
@@ -400,11 +418,11 @@ export default function OrganizerTickets() {
         </div>
         <div className="form-section-label">Sales window</div>
         <div className="form-row">
-          <FormField label="Sales Start Date" error={formErrors.salesStartDate} hint="Optional. Leave blank to start selling immediately.">
-            <input type="datetime-local" disabled={busy} value={form.salesStartDate} onChange={(event) => setField('salesStartDate', event.target.value)}/>
+          <FormField label="Sales Start Date" required error={formErrors.salesStartDate} hint="Participants can buy tickets only within this window.">
+            <input type="datetime-local" required disabled={busy} value={form.salesStartDate} onChange={(event) => setField('salesStartDate', event.target.value)}/>
           </FormField>
           <FormField label="Sales End Date" required error={formErrors.salesEndDate}>
-            <input type="datetime-local" disabled={busy} value={form.salesEndDate} onChange={(event) => setField('salesEndDate', event.target.value)}/>
+            <input type="datetime-local" required disabled={busy} value={form.salesEndDate} onChange={(event) => setField('salesEndDate', event.target.value)}/>
           </FormField>
         </div>
         <div className="form-section-label">Optional discounts</div>
@@ -425,7 +443,7 @@ export default function OrganizerTickets() {
           </FormField>
         </div>
         <div className="inline-actions ticket-form-actions">
-          <button type="submit" className="btn btn-dark" disabled={busy}>{busy ? 'Saving…' : dialog.mode === 'edit' ? 'Save changes' : 'Create ticket'}</button>
+          <button type="submit" className="btn btn-dark" disabled={busy}>{busy ? 'Saving…' : dialog.mode === 'edit' ? 'Save changes' : 'Save Ticket'}</button>
           <button type="button" className="btn btn-outline" disabled={busy} onClick={() => setDialog(null)}>Cancel</button>
         </div>
       </form>}

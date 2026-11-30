@@ -151,8 +151,8 @@ async function create(user, orderInput, body) {
       const ticket = await tx.ticketCategory.findUnique({ where: { id: orderInput.ticketCategoryId } });
       if (!ticket || ticket.eventId !== event.id) throw httpError(404, 'Ticket category not found for this event');
       if (ticket.status !== 'ACTIVE') throw httpError(409, 'This ticket is not available');
-      if (ticket.salesStartAt && ticket.salesStartAt > now) throw httpError(400, 'Ticket sales have not started yet');
-      if (ticket.salesEndAt && ticket.salesEndAt <= now) throw httpError(400, 'Ticket sales have ended');
+      if (ticket.salesStartAt && ticket.salesStartAt > now) throw httpError(409, 'Ticket sales have not started yet.');
+      if (ticket.salesEndAt && ticket.salesEndAt <= now) throw httpError(409, 'Ticket sales have ended.');
 
       const pending = await tx.order.findFirst({
         where: { eventId: event.id, participantId: user.id, status: { in: ['CREATED', 'PENDING'] }, expiresAt: { gt: now } },
@@ -198,9 +198,9 @@ async function create(user, orderInput, body) {
         quantity: qty,
         totalAmount: price.total,
         paymentMethod: 'ONLINE',
-        paymentStatus: total > 0 ? 'PENDING' : 'NOT_REQUIRED',
+        paymentStatus: isFreeTicket ? 'NOT_REQUIRED' : 'PENDING',
         registeredAt: now,
-        confirmedAt: total > 0 ? null : now,
+        confirmedAt: isFreeTicket ? now : null,
         registrationNumber: serial(settings?.registrationPrefix || 'REG', randomCode(4)),
         ticketCategoryId: ticket.id,
         cancelledAt: null,
@@ -226,9 +226,9 @@ async function create(user, orderInput, body) {
           total: price.total,
           // Paid orders are marked pending in the same transaction that holds
           // seats. Free orders are confirmed in that transaction below.
-          status: total > 0 ? 'PENDING' : 'CREATED',
+          status: isFreeTicket ? 'CREATED' : 'PENDING',
           idempotencyKey: orderInput.idempotencyKey || null,
-          expiresAt: total > 0 ? new Date(now.getTime() + (settings?.orderExpiryMinutes || 15) * 60_000) : null,
+          expiresAt: isFreeTicket ? null : new Date(now.getTime() + (settings?.orderExpiryMinutes || 15) * 60_000),
           gatewayProvider: 'razorpay',
         },
       });
@@ -248,7 +248,7 @@ async function create(user, orderInput, body) {
         metadata: { quantity: qty, total: price.total, pricing: price.pricing, taxRate, taxLabel, currency },
         dedupeKey: orderInput.idempotencyKey ? `order-created:${orderInput.idempotencyKey}` : null,
       }, tx);
-      if (total === 0) {
+      if (isFreeTicket) {
         const freeResult = await confirmInTransaction(tx, order.id, { isFree: true, channel: 'FREE' });
         return { freeResult, price, event, ticket };
       }

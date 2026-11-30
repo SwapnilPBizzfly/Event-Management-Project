@@ -3,6 +3,7 @@
 require('../src/config/env');
 const crypto = require('node:crypto');
 const request = require('supertest');
+const { afterAll, beforeAll, describe, expect, it } = require('vitest');
 const app = require('../src/app');
 const { prisma } = require('../src/config/prisma');
 
@@ -145,11 +146,11 @@ describe('ticket type management', () => {
   });
 
   it.each([
-    ['free ticket with a price', { ticketType: 'FREE', ticketPrice: 20 }, 'free ticket'],
-    ['paid ticket with zero price', { ticketPrice: 0 }, 'paid ticket'],
+    ['free ticket with a price', { ticketType: 'FREE', ticketPrice: 20 }, 'free tickets must be zero'],
+    ['paid ticket with zero price', { ticketPrice: 0 }, 'paid ticket must have a positive price'],
     ['zero quantity', { totalQuantity: 0 }, 'Total quantity'],
-    ['max per participant above quantity', { totalQuantity: 2, maxPerParticipant: 5 }, 'Maximum tickets'],
-    ['sales end before start', { salesStartDate: '2026-12-20T09:00', salesEndDate: '2026-12-10T09:00' }, 'Sales end date'],
+    ['max per participant above quantity', { totalQuantity: 2, maxPerParticipant: 5 }, 'Maximum tickets per participant cannot exceed the total quantity'],
+    ['sales end before start', { salesStartDate: '2026-12-20T09:00', salesEndDate: '2026-12-10T09:00' }, 'Sales end date must be after the sales start date'],
     ['discount outside range', { earlyBirdDiscount: 150 }, 'discount'],
     ['early bird outside sales period', { earlyBirdDiscount: 10, earlyBirdEndDate: '2027-01-10T09:00' }, 'inside the ticket sales period'],
   ])('rejects %s', async (_label, overrides, message) => {
@@ -180,7 +181,7 @@ describe('ticket type management', () => {
     const response = await request(app).post('/api/payments/orders').set('Authorization', `Bearer ${participantToken}`).send({
       eventId: event.id, ticketCategoryId: ticket.id, quantity: 1, idempotencyKey: `closed_${suffix}`,
     });
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(409);
     expect(response.body.message).toContain('sales have ended');
   });
 

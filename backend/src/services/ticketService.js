@@ -36,9 +36,11 @@ function codeFromName(value) {
   return base || 'TICKET';
 }
 
-function canonicalKind(value) {
+function canonicalKind(value, currentKind) {
   const kind = String(value || 'STANDARD').toUpperCase();
-  return kind === 'PAID' ? 'STANDARD' : kind;
+  if (kind === 'FREE') return 'FREE';
+  if (kind === 'PAID') return currentKind && currentKind !== 'FREE' ? currentKind : 'STANDARD';
+  return kind;
 }
 
 function canonicalStatus(value) {
@@ -55,27 +57,33 @@ function usableDiscount(value) {
   return Number.isFinite(percent) && percent >= 0 && percent < 100;
 }
 
-function canonicalize(body = {}) {
-  const price = pick(body, 'price', 'ticketPrice') ?? 0;
-  const earlyBirdDiscount = pick(body, 'earlyBirdDiscount');
-  const groupDiscount = pick(body, 'groupDiscount');
-  const hasEarlyBird = earlyBirdDiscount !== undefined;
-  const hasGroup = groupDiscount !== undefined;
+function canonicalize(body = {}, currentTicket = null) {
+  const kind = canonicalKind(pick(body, 'kind', 'ticketType'), currentTicket?.kind);
+  const rawPrice = pick(body, 'price', 'ticketPrice');
+  const price = kind === 'FREE' ? 0 : (rawPrice ?? 0);
+  const earlyBirdDiscount = kind === 'FREE' ? null : pick(body, 'earlyBirdDiscount');
+  const groupDiscount = kind === 'FREE' ? null : pick(body, 'groupDiscount');
+  const hasEarlyBird = earlyBirdDiscount !== undefined && earlyBirdDiscount !== null;
+  const hasGroup = groupDiscount !== undefined && groupDiscount !== null;
   // Convert a percentage to a stored price only when it is a valid percentage.
   // Invalid values are left for the validator to report against the discount
   // field itself instead of surfacing a confusing derived-price error.
-  const earlyBirdPrice = hasEarlyBird && usableDiscount(earlyBirdDiscount)
-    ? money(Number(price) * (1 - Number(earlyBirdDiscount) / 100))
-    : pick(body, 'earlyBirdPrice');
-  const groupPrice = hasGroup && usableDiscount(groupDiscount)
-    ? money(Number(price) * (1 - Number(groupDiscount) / 100))
-    : pick(body, 'groupPrice');
+  const earlyBirdPrice = kind === 'FREE'
+    ? null
+    : hasEarlyBird && usableDiscount(earlyBirdDiscount)
+      ? money(Number(price) * (1 - Number(earlyBirdDiscount) / 100))
+      : pick(body, 'earlyBirdPrice');
+  const groupPrice = kind === 'FREE'
+    ? null
+    : hasGroup && usableDiscount(groupDiscount)
+      ? money(Number(price) * (1 - Number(groupDiscount) / 100))
+      : pick(body, 'groupPrice');
 
   return {
     name: pick(body, 'name', 'ticketName'),
     code: pick(body, 'code', 'ticketCode'),
     description: toInput(pick(body, 'description', 'ticketDescription')),
-    kind: canonicalKind(pick(body, 'kind', 'ticketType')),
+    kind,
     price,
     quantity: pick(body, 'quantity', 'totalQuantity'),
     maxPerOrder: pick(body, 'maxPerOrder', 'maxPerParticipant'),
@@ -83,8 +91,8 @@ function canonicalize(body = {}) {
     salesEndAt: pick(body, 'salesEndAt', 'salesEndDate'),
     earlyBirdPrice,
     earlyBirdDiscount,
-    earlyBirdEndsAt: pick(body, 'earlyBirdEndsAt', 'earlyBirdEndDate'),
-    groupMinQuantity: pick(body, 'groupMinQuantity', 'groupMinTickets') ?? (hasGroup ? 2 : undefined),
+    earlyBirdEndsAt: kind === 'FREE' ? null : pick(body, 'earlyBirdEndsAt', 'earlyBirdEndDate'),
+    groupMinQuantity: kind === 'FREE' ? null : (pick(body, 'groupMinQuantity', 'groupMinTickets') ?? (hasGroup ? 2 : undefined)),
     groupPrice,
     groupDiscount,
     status: canonicalStatus(pick(body, 'status')),
@@ -92,9 +100,9 @@ function canonicalize(body = {}) {
   };
 }
 
-function parseTicketInput(body) {
-  const canonical = canonicalize(body);
-  canonical.code = canonical.code || codeFromName(canonical.name);
+function parseTicketInput(body, currentTicket = null) {
+  const canonical = canonicalize(body, currentTicket);
+  canonical.code = canonical.code || currentTicket?.code || codeFromName(canonical.name);
   return ticketWriteSchema.parse(canonical);
 }
 
@@ -204,6 +212,14 @@ async function assertUniqueName(tx, eventId, name, currentId) {
   }
 }
 
+function salesState(ticket, now = new Date()) {
+  const start = ticket.salesStartAt ? new Date(ticket.salesStartAt) : null;
+  const end = ticket.salesEndAt ? new Date(ticket.salesEndAt) : null;
+  if (start && start > now) return { open: false, reason: 'Sales have not started yet.', startsAt: start, endsAt: end };
+  if (end && end <= now) return { open: false, reason: 'Ticket sales have ended.', startsAt: start, endsAt: end };
+  return { open: true, reason: null, startsAt: start, endsAt: end };
+}
+
 async function listPublic(eventId) {
   await assertEventId(eventId);
   const event = await prisma.event.findFirst({
@@ -213,7 +229,11 @@ async function listPublic(eventId) {
   if (!event) throw httpError(404, 'Event not found');
   const tickets = await ticketRepository.listForEvent(eventId);
   const sold = await Promise.all(tickets.map((ticket) => ticketRepository.countSold(prisma, ticket.id)));
-  return tickets.map((ticket, index) => decorate(ticket, sold[index], event.taxRate));
+  return tickets.map((ticket, index) => {
+    const decorated = decorate(ticket, sold[index], event.taxRate);
+    const sale = salesState(ticket);
+    return { ...decorated, saleOpen: sale.open, saleReason: sale.reason };
+  });
 }
 
 async function listOwned(eventId, organizerId) {
@@ -268,12 +288,12 @@ async function createFromBody(organizerId, body) {
 async function update(eventId, ticketId, organizerId, body) {
   await assertEventId(eventId);
   await assertTicketId(ticketId);
-  const input = parseTicketInput(body);
   return withOwnedEvent(eventId, organizerId, async (tx) => {
     const ticket = await tx.ticketCategory.findUnique({ where: { id: ticketId }, include: { event: true } });
     if (!ticket || ticket.eventId !== eventId || ticket.event.organizerId !== organizerId) {
       throw httpError(404, 'Ticket category not found');
     }
+    const input = parseTicketInput(body, ticket);
     await assertUniqueName(tx, eventId, input.name, ticketId);
     const code = await resolveCode(tx, eventId, input.code, input.name, ticketId);
     const sold = await ticketRepository.countSold(tx, ticketId);

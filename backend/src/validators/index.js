@@ -537,8 +537,14 @@ const ticketWriteSchema = z.object({
     (value) => (value === '' || value == null ? 10 : value),
     z.coerce.number().int('Maximum tickets per participant must be a whole number.').min(1, 'Maximum tickets per participant must be at least 1.').max(100000, 'Maximum tickets per participant is too large.'),
   ),
-  salesStartAt: optionalDate('Sales start date'),
-  salesEndAt: optionalDate('Sales end date'),
+  salesStartAt: z.preprocess(
+    (value) => (value === '' || value == null ? undefined : value),
+    z.coerce.date({ error: 'Sales start date is required.' }),
+  ),
+  salesEndAt: z.preprocess(
+    (value) => (value === '' || value == null ? undefined : value),
+    z.coerce.date({ error: 'Sales end date is required.' }),
+  ),
   earlyBirdPrice: optionalMoney,
   earlyBirdDiscount: z.preprocess(
     (value) => (value === '' || value == null ? undefined : value),
@@ -554,13 +560,14 @@ const ticketWriteSchema = z.object({
   status: z.enum(['ACTIVE', 'INACTIVE', 'DRAFT', 'DISABLED']).default('ACTIVE'),
   sortOrder: z.coerce.number().int().min(0).max(10000).optional().default(0),
 }).superRefine((value, ctx) => {
+  const isPaid = ['PAID', 'STANDARD', 'PREMIUM', 'VIP'].includes(value.kind);
   if (value.kind === 'FREE' && Number(value.price) !== 0) {
-    ctx.addIssue({ code: 'custom', path: ['price'], message: 'A free ticket must have a zero price.' });
+    ctx.addIssue({ code: 'custom', path: ['price'], message: 'Free tickets must be zero.' });
   }
-  if ((value.kind === 'PAID' || value.kind === 'STANDARD' || value.kind === 'PREMIUM' || value.kind === 'VIP') && Number(value.price) <= 0) {
+  if (isPaid && (!Number.isFinite(Number(value.price)) || Number(value.price) <= 0)) {
     ctx.addIssue({ code: 'custom', path: ['price'], message: 'A paid ticket must have a positive price.' });
   }
-  if (value.maxPerOrder > value.quantity) {
+  if (value.quantity != null && value.maxPerOrder > value.quantity) {
     ctx.addIssue({ code: 'custom', path: ['maxPerOrder'], message: 'Maximum tickets per participant cannot exceed the total quantity.' });
   }
   if (value.salesStartAt && value.salesEndAt && new Date(value.salesStartAt) >= new Date(value.salesEndAt)) {

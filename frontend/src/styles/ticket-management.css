@@ -74,12 +74,14 @@
 
 .modal-backdrop-large .app-modal {
   width: min(860px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
   max-height: min(92vh, 900px);
 }
 
 .modal-backdrop-large .app-modal-body {
   max-height: calc(92vh - 150px);
   overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .ticket-form .form-section-label {
@@ -91,12 +93,61 @@
   color: var(--accent-text, var(--gold-600));
 }
 
+.ticket-form {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
 .ticket-form .form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
   align-items: start;
 }
 
+.ticket-form .field,
+.ticket-form .form-field {
+  min-width: 0;
+}
+
+.ticket-form input,
+.ticket-form select,
+.ticket-form textarea {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.ticket-price-input {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+}
+
+.ticket-currency {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-border-strong, rgba(212, 160, 23, 0.35));
+  border-right: 0;
+  border-radius: 9px 0 0 9px;
+  background: var(--bg-surface-alt, rgba(212, 160, 23, 0.08));
+  color: var(--accent-text, #d4a017);
+  font-weight: 700;
+}
+
+.ticket-price-input input {
+  border-radius: 0 9px 9px 0;
+}
+
 .ticket-form input:disabled,
-.ticket-form select:disabled {
+.ticket-form select:disabled,
+.ticket-form textarea:disabled {
   opacity: 0.65;
   cursor: not-allowed;
 }
@@ -135,14 +186,20 @@
 
   .ticket-form .form-row {
     grid-template-columns: 1fr;
+    gap: 12px;
   }
 
   .modal-backdrop-large .app-modal {
     width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
     max-height: calc(100vh - 16px);
   }
 
   .modal-backdrop-large .app-modal-body {
     max-height: calc(100vh - 130px);
+  }
+
+  .ticket-form-actions .btn {
+    flex: 1 1 140px;
   }
 }
