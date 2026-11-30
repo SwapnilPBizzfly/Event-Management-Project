@@ -89,6 +89,8 @@ If you prefer not to use a blueprint: **New + → Web Service → Connect the re
 
 Add the environment variables from the table in section 5. Make sure `DATABASE_URL`, `DIRECT_URL`, `CLIENT_URL` and `PUBLIC_API_URL` are marked **available during build and runtime**.
 
+> The default `npm install` build command is **not** enough — it installs packages but never applies migrations. The API then starts successfully and fails on its first request with `The table public.users does not exist`. If you created the service with the defaults, set the Build Command above and trigger a new deploy, or run the migrations once manually (see Troubleshooting).
+
 ### Render notes
 
 - Keep **one instance**. Reminder and payment/email jobs run inside the API process; multiple instances would run them more than once.
@@ -191,6 +193,7 @@ Production deliberately skips sample events unless `ALLOW_DEMO_DATA=true`.
 
 | Symptom | Fix |
 | --- | --- |
+| `The table public.users does not exist` (or `refunds`/`events`) | Migrations never ran against the database the API is using. In Render, set Build Command to `npm install --include=dev && npm run prisma:generate && DATABASE_URL="$DIRECT_URL" npm run prisma:deploy` and redeploy. For an immediate one-off fix, run `DATABASE_URL="$DIRECT_URL" npm run prisma:deploy` in Render Shell or locally with the Neon **direct** URL. Also confirm `DATABASE_URL` and `DIRECT_URL` point to the same Neon branch and database (compare hostname and `/dbname`, with `-pooler` only on the pooled one). |
 | `Internal server error` in the browser | `VITE_API_URL` is missing/wrong. Set it to `https://<render-service>/api` and redeploy Vercel. |
 | Frontend still calls `localhost:8080` | The Vite build baked in the fallback. Confirm the Vercel env var, then redeploy. |
 | CORS error in console | `CLIENT_URL` must be the exact Vercel origin (scheme + host, no trailing slash). Edit it and redeploy Render. |
