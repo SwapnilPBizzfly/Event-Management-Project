@@ -11,7 +11,7 @@ Eventora is a responsive event discovery, ticketing and registration platform wi
 
 ## Deployment
 
-See [DEPLOYMENT.md](DEPLOYMENT.md) for the full Vercel (frontend) + Render (backend) + Neon (Postgres) click-through guide. Root `vercel.json` and `render.yaml` hold the platform configuration.
+See [DEPLOYMENT.md](DEPLOYMENT.md) for the full Vercel (frontend) + Render (backend) + Neon (Postgres) click-through guide. `frontend/vercel.json`, root `vercel.json`, and `render.yaml` hold the platform configuration.
 
 ## Repository structure
 

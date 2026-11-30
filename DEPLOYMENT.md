@@ -9,9 +9,10 @@ Browser ──HTTPS──> Vercel (Vite SPA, root dist/)
 
 Deploy in this order: **Neon → GitHub push → Render → Vercel → update Render `CLIENT_URL` → Razorpay webhook.**
 
-The repository already contains the two platform config files:
+The repository contains three platform config files:
 
-- `vercel.json` — Vercel builds from the repo root with `npm run build`, publishes root `dist/`, and rewrites SPA routes to `index.html`.
+- `frontend/vercel.json` — **recommended** for a Vercel project whose Root Directory is `frontend`. It builds Vite directly (no monorepo launcher), publishes `frontend/dist`, and rewrites SPA routes to `index.html`.
+- `vercel.json` — alternative for a Vercel project whose Root Directory is the repository root. It runs `npm run build` and publishes the root `dist/`.
 - `render.yaml` — Render creates one Node web service, generates the Prisma client, applies migrations, and starts the API.
 
 ---
@@ -22,12 +23,12 @@ The repo is connected to `https://github.com/SwapnilPBizzfly/Event-Management-Pr
 
 ```powershell
 git status
-git add vercel.json render.yaml DEPLOYMENT.md
-git commit -m "Add Vercel and Render deployment configuration"
+git add vercel.json render.yaml DEPLOYMENT.md README.md .env.example backend/.env.example frontend/.env.example backend/src/app.js
+git commit -m "Add Vercel, Render, and Neon deployment configuration"
 git push origin main
 ```
 
-If you want the env examples and CORS fix included too, add those changed files as well.
+Do **not** add the real `.env` file — it is gitignored and contains local secrets.
 
 ---
 
@@ -99,8 +100,14 @@ Add the environment variables from the table in section 5. Make sure `DATABASE_U
 ## 3. Vercel (frontend)
 
 1. Go to <https://vercel.com/new> → **Add New… → Project** → import the same GitHub repository.
-2. **Root Directory:** leave it as the repository root (do **not** choose `frontend`). The build config comes from root `vercel.json`.
-3. Framework preset can be **Other** (the config supplies the commands): Install `npm install --include=dev`, Build `npm run build`, Output `dist`.
+2. **Root Directory:** set it to `frontend` (this is what Vercel auto-detects for this Vite app). `frontend/vercel.json` then supplies the whole build. If you instead set Root Directory to the repository root, root `vercel.json` is used; both setups are supported.
+3. Framework preset **Vite** is fine. The `frontend/vercel.json` overrides are:
+   - Install: `npm install --include=dev`
+   - Build: `npx vite build --config vite.config.js --outDir dist`
+   - Output: `dist` (inside `frontend/`)
+   - Rewrite: all unknown paths → `index.html`
+
+   If a previous attempt left a Build Command override such as `npm run build` in the dashboard, clear it (or let `frontend/vercel.json` take precedence). Running `npm run build` **inside `frontend/`** launches `../scripts/run.js`, which needs the root-only `dotenv` dependency and fails on Vercel. The direct Vite command avoids that entirely — no root launcher is needed.
 4. Add the environment variable:
    | Name | Value |
    | --- | --- |
@@ -109,7 +116,7 @@ Add the environment variables from the table in section 5. Make sure `DATABASE_U
    Include `/api` and no trailing slash. Add it for **Production** (and **Preview** if you want previews to talk to the API). Vite bakes this value into the bundle at build time, so redeploy after changing it.
 5. Click **Deploy**. Your site will be at `https://<project>.vercel.app`.
 6. Copy that exact origin and go back to **Render → eventora-api → Environment**, edit `CLIENT_URL` to `https://<project>.vercel.app`, save, and redeploy. This is required or the browser will block API calls (CORS).
-7. Confirm deep links work: open `https://<project>.vercel.app/events/<some-id>` directly and refresh. `vercel.json` rewrites unknown paths to `index.html` for React Router.
+7. Confirm deep links work: open `https://<project>.vercel.app/events/<some-id>` directly and refresh. The `vercel.json` rewrite sends unknown paths to `index.html` for React Router.
 
 ---
 
@@ -187,7 +194,8 @@ Production deliberately skips sample events unless `ALLOW_DEMO_DATA=true`.
 | `Internal server error` in the browser | `VITE_API_URL` is missing/wrong. Set it to `https://<render-service>/api` and redeploy Vercel. |
 | Frontend still calls `localhost:8080` | The Vite build baked in the fallback. Confirm the Vercel env var, then redeploy. |
 | CORS error in console | `CLIENT_URL` must be the exact Vercel origin (scheme + host, no trailing slash). Edit it and redeploy Render. |
-| Deep link 404 on Vercel | Make sure root `vercel.json` is deployed and Root Directory is the repo root. |
+| Deep link 404 on Vercel | Make sure the `vercel.json` matching your Root Directory is deployed (`frontend/vercel.json` for Root Directory `frontend`, root `vercel.json` for repo root). |
+| `Cannot find module 'dotenv'` on Vercel | The build ran the frontend workspace script (`node ../scripts/run.js build`). Use Root Directory `frontend` with `frontend/vercel.json`, whose direct Vite command does not load the root launcher. Adding `dotenv` to root `dependencies` is not required for this fix. |
 | Prisma `P1001` / connection failed | Check the pooled `DATABASE_URL`; Neon allows external connections by default. |
 | Migration times out on advisory lock | The build must run migrations with `DATABASE_URL="$DIRECT_URL"`. Do not migrate through the pooler. |
 | `Cannot find module 'vite'` / prisma CLI missing | Keep `npm install --include=dev` in the build/install commands; these tools are devDependencies. |
