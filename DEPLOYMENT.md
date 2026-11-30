@@ -183,6 +183,7 @@ Production deliberately skips sample events unless `ALLOW_DEMO_DATA=true`.
 ## 7. Upload persistence and other caveats
 
 - **Images:** Render's filesystem is ephemeral on the free plan, so profile photos, organization logos, and event covers stored under `UPLOAD_DIR` disappear on redeploy/restart. For persistence, upgrade to a paid web service, add a disk mounted at `/opt/render/project/src/backend/uploads`, and keep `UPLOAD_DIR` set to that path. Moving uploads to object storage would require code changes.
+- **Bundled sample images:** the existing event covers and profile photos under `backend/uploads/` are force-added to git so they are present in each Render build. New files uploaded at runtime keep the normal `.gitignore` behaviour and are not committed automatically.
 - **Vercel preview URLs:** CORS only allows the origins listed in `CLIENT_URL`. Add preview origins to the same comma-separated value (or use your own domain) if you need previews to call the API.
 - **Cold starts:** a sleeping free Render service can delay the first API call by several seconds; the frontend timeout is 15 seconds.
 - **Custom domains:** after adding domains, update `CLIENT_URL` on Render, `PUBLIC_API_URL` on Render, and `VITE_API_URL` on Vercel, then redeploy both.
