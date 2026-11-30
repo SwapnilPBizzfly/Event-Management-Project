@@ -245,27 +245,35 @@
 .ce-preview-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 
 .ce-check-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.ce-check { display: flex; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--ce-border); border-radius: var(--radius-sm); background: var(--ce-panel-alt); }
+.ce-check { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--ce-border); border-radius: var(--radius-sm); background: var(--ce-panel-alt); }
 .ce-check input[type='checkbox'] {
   appearance: none;
-  display: grid;
+  -webkit-appearance: none;
+  display: inline-grid;
   place-items: center;
-  flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
-  margin: 1px 0 0;
-  border: 1px solid var(--ce-border-strong);
-  border-radius: 5px;
-  background: var(--ce-input);
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  margin: 2px 0 0;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--bg-input);
+  color: var(--button-primary-text);
   cursor: pointer;
+  accent-color: #D99A00;
+  transition: border-color var(--transition), background-color var(--transition), box-shadow var(--transition);
 }
-.ce-check input[type='checkbox']:checked { border-color: var(--button-primary); background: var(--button-primary); }
-.ce-check input[type='checkbox']:checked::after { content: '✓'; color: var(--button-primary-text); font-size: 12px; font-weight: 900; }
+.ce-check input[type='checkbox']:hover:not(:disabled) { border-color: #D99A00; }
+.ce-check input[type='checkbox']:checked { border-color: #D99A00; background: #D99A00; }
+.ce-check input[type='checkbox']:checked::after { content: ''; width: 8px; height: 5px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-1px) rotate(-45deg); }
 .ce-check input[type='checkbox']:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 .ce-check input[type='checkbox']:disabled { cursor: not-allowed; opacity: .6; }
-.ce-check label { display: flex; flex-direction: column; gap: 3px; min-width: 0; cursor: pointer; }
+.ce-check label { display: flex; flex-direction: column; gap: 3px; min-width: 0; cursor: pointer; line-height: 1.4; }
 .ce-check input[type='checkbox']:disabled + label { cursor: not-allowed; opacity: .7; }
-.ce-check-label { color: var(--ce-text); font-size: 12px; font-weight: 700; }
+.ce-check-label { color: var(--ce-text); font-size: 12px; font-weight: 700; line-height: 1.4; }
 .ce-check-description { color: var(--ce-muted); font-size: 10.5px; line-height: 1.5; }
 
 .ce-visibility-help { display: grid; gap: 14px; }

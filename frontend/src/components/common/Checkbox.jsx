@@ -2,6 +2,7 @@ import React from 'react';
 
 // Controlled checkbox. onChange is called with (name, checked).
 export default function Checkbox({
+  id,
   name,
   label,
   description,
@@ -9,10 +10,11 @@ export default function Checkbox({
   onChange,
   error,
   disabled = false,
+  className = '',
 }) {
-  const inputId = `ce-${name}`;
+  const inputId = id || `ce-${name}`;
   return (
-    <div className={`ce-check ${error ? 'ce-field-invalid' : ''}`}>
+    <div className={`ce-check ${error ? 'ce-field-invalid' : ''} ${className}`.trim()}>
       <input
         type="checkbox"
         id={inputId}

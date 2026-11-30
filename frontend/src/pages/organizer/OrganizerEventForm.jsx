@@ -6,6 +6,7 @@ import { useToast } from '../../context/ToastContext';
 import FileUpload from '../../components/common/FileUpload';
 import { ConfirmationModal, FormField, LoadingState } from '../../components/common/ui';
 import { CharacterCounter } from '../../components/common/FormControls';
+import Checkbox from '../../components/common/Checkbox';
 import { hasError, serverErrors, validateEvent } from '../../utils/validation';
 
 const empty = { title: '', description: '', eventType: '', eventDate: '', endAt: '', registrationDeadline: '', location: '', venueName: '', address: '', city: '', capacity: '50', reminderEnabled: false, collectMoney: false, amountPerPerson: '', image: null, imageUrl: null, removeImage: false };
@@ -158,8 +159,25 @@ export default function OrganizerEventForm({ edit = false }) {
       <FormField label="City" error={errors.city} counter={<CharacterCounter value={form.city} max={120}/>}>
         <input maxLength={120} value={form.city} onChange={set('city')}/>
       </FormField>
-      <label className="check-row"><input type="checkbox" checked={form.reminderEnabled} onChange={set('reminderEnabled')}/> Send registered participants a 24-hour reminder</label>
-      <label className="check-row"><input type="checkbox" checked={form.collectMoney} onChange={set('collectMoney')}/> <span>Collect payment at the venue <small className="muted-copy">Participants reserve online and pay this amount when they arrive.</small></span></label>
+      <Checkbox
+        name="reminderEnabled"
+        label="Send registered participants a 24-hour reminder"
+        checked={form.reminderEnabled}
+        onChange={(name, checked) => {
+          setForm((current) => ({ ...current, [name]: checked }));
+          setErrors((current) => ({ ...current, [name]: undefined }));
+        }}
+      />
+      <Checkbox
+        name="collectMoney"
+        label="Collect payment at the venue"
+        description="Participants reserve online and pay this amount when they arrive."
+        checked={form.collectMoney}
+        onChange={(name, checked) => {
+          setForm((current) => ({ ...current, [name]: checked }));
+          setErrors((current) => ({ ...current, [name]: undefined }));
+        }}
+      />
       {form.collectMoney && <FormField label="Amount per person (₹)" required error={errors.amountPerPerson}>
         <input required type="number" min="0" step="0.01" value={form.amountPerPerson} onChange={set('amountPerPerson')}/>
       </FormField>}

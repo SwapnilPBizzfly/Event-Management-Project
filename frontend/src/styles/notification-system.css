@@ -74,8 +74,8 @@
 .notification-skeleton > span { height: 78px; border-radius: 9px; }
 .notification-skeleton > span:last-child { width: 100%; }
 .notification-bulkbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; margin: 12px 16px 0; border-radius: 7px; background: var(--bg-card); color: var(--text-muted); font-size: 10px; }
-.notification-select-all, .notification-select { display: inline-flex; align-items: center; gap: 7px; color: var(--text-muted); font-size: 10px; font-weight: 600; }
-.notification-select input, .notification-select-all input { width: 15px; height: 15px; accent-color: var(--accent); }
+.notification-select-all, .notification-select { display: inline-flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 10px; font-weight: 600; }
+.notification-select input, .notification-select-all input { width: 16px; height: 16px; min-width: 16px; min-height: 16px; accent-color: #D99A00; }
 .notification-center-panel .notification-list { padding: 16px; }
 .notification-focus-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--accent-soft); color: var(--text-secondary); }
 .notification-focus-banner strong { display: block; color: var(--ink); font-size: 12px; margin-bottom: 2px; }
@@ -102,10 +102,10 @@
 .notification-card-actions .btn-icon-danger { min-width: 34px; }
 .preference-list { display: grid; gap: 8px; }
 .preference-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 13px 14px; border: 1px solid var(--line); border-radius: 8px; }
-.preference-row > span { display: grid; gap: 4px; }
+.preference-row > span { display: grid; gap: 4px; min-width: 0; }
 .preference-row strong { font-size: 12px; }
 .preference-row small { color: var(--text-secondary); font-size: 10px; }
-.preference-row input { width: 17px; height: 17px; accent-color: var(--accent); }
+.preference-row input[type='checkbox'] { width: 16px; height: 16px; min-width: 16px; min-height: 16px; flex: 0 0 16px; accent-color: #D99A00; }
 
 @media(max-width:1200px) { .notification-filter-row { grid-template-columns: repeat(3, minmax(130px, 1fr)); } }
 @media(max-width:900px) { .notification-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .notification-filter-row { grid-template-columns: repeat(2, minmax(130px, 1fr)); } }
